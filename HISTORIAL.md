@@ -6,9 +6,9 @@ Bloque de traspaso entre sesiones. Lo más reciente arriba.
 - `main` en `8f1b646` (25 nov). Mac, GitHub y Vercel tienen la misma versión.
 - 103 commits desde el 11 de septiembre de 2026.
 - Se decide trabajar solo desde la carpeta del Mac (ver `CLAUDE.md`).
+- **Pattern Lab descartado (29 nov):** la rama `pattern-lab` (commit `038a6f4`, 26 oct) no se une a `main` y se borra de GitHub.
 
 ## Pendiente
-- **Rama `pattern-lab`:** 1 commit sin unir a `main` (`038a6f4`, 26 oct, «Pattern Lab: nueva pestaña de patrones técnicos medidos contra el azar»). Es anterior al cambio de `/api` a una sola función (21 nov): revisar antes de unirla. Decidir si se une o se aparca.
 - **Ramas ya unidas a `main`, se pueden borrar:** `ficha-valor`, `valoracion-fcf`, `irpf-por-tramos`, `euros-tr`, `prueba-ideas-visuales`.
 - **8 copias antiguas** (`cartera-app copia` a `copia 8`, septiembre) en la carpeta superior: archivar o borrar.
 
@@ -16,7 +16,7 @@ Bloque de traspaso entre sesiones. Lo más reciente arriba.
 - Ninguno conocido a 29 nov 2026.
 
 ## Siguiente paso
-- Decidir qué hacer con `pattern-lab`.
+- Por decidir: borrar las 5 ramas ya unidas y archivar las 8 copias antiguas.
 
 ## Hecho
 ### Noviembre 2026
