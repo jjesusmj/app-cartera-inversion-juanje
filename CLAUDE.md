@@ -14,6 +14,10 @@ Se usa en ordenador y en iPhone. Todo cambio debe verse bien en los dos.
 - Nombre único en todas partes: `app-cartera-inversion-juanje` (carpeta, GitHub y Vercel). La dirección pública se mantiene.
 - Copias antiguas de septiembre archivadas en `_2_Repositorios GitHub/_archivo/app-cartera-inversion-juanje_copias_sep2026`. No se usan.
 
+## Documentación
+- `docs/plan-ficha-valor.md`: plan de la ficha de valor (referencia AITerminal), con lo hecho del 19 al 21 nov.
+- `docs/aleinversor/`: estudio de la web de AleInversor (investmentapp-six.vercel.app). Tiene su propio `CLAUDE.md`. Para dudas sobre esa web, abrir una sesión en esa carpeta; desde ahí no se toca el código de la app.
+
 ## Cómo está hecha
 - React 18 + Vite 5. Sin framework de servidor.
 - `api/[ruta].js` es la **única** función de Vercel; las rutas están en `api/_rutas/`. El plan Hobby de Vercel admite 12 funciones por despliegue: no crear ficheros nuevos de función en `api/`, añadir rutas dentro de `api/_rutas/`.

@@ -1,0 +1,38 @@
+feature,area,priority,original,clone,notes
+Shell con sidebar y navegación por hash,shell,must,yes,no,S00
+Buscador con autocompletar por nombre o ticker,shell,must,yes,no,S13
+Fecha y hora de Madrid en cabecera,shell,could,yes,no,S00
+Layout móvil sin scroll horizontal,shell,must,no,no,el original desborda a 990px en 375px
+Página Hoy: resumen en una página,hoy,must,yes,no,S01
+Relojes de 5 plazas abierto/cerrado,hoy,should,yes,no,S01 S02
+Tarjetas de 6 índices con hoy y mes,hoy,must,yes,no,S01
+Tablas de índices por región y referencias,indices,should,yes,no,S02 ~33 símbolos
+Screener con 11 filtros y orden,screener,must,yes,no,S03
+Nota de calidad 0-100 con 8 componentes,calidad,must,yes,no,S05 pesos publicados
+Ranking de calidad con deuda/capital,calidad,must,yes,no,S05
+Gangas EEUU con 10-K de la SEC,gangas,should,yes,no,S04 XBRL
+Gangas Canadá y Europa con 3 ejercicios,gangas,could,yes,no,S04
+Listas de dividendos (reyes aristócratas rachas),dividendos,should,yes,no,S06 censos a mano
+Insignias Rey y Aristócrata en tablas,dividendos,could,yes,no,S03 S06
+Termómetro compuesto con pesos,termometro,must,yes,no,S07
+Sectores de EEUU hoy,termometro,could,yes,no,S07
+Curva 10a menos 3m y amplitud,termometro,should,yes,no,S07
+Sentimiento: CNN ahora semana mes año,sentimiento,should,yes,no,S10
+Gráfico VIX 6 meses,sentimiento,could,yes,no,S10
+Titulares en español agrupados,noticias,should,yes,no,S08 filtrar ruido
+Calendario de resultados 3 semanas con BPA,resultados,should,yes,no,S09
+Ficha de empresa con gráfico y 8 KPIs,ficha,must,yes,no,S12
+Descripción de la empresa en español,ficha,could,no,no,original en inglés
+Consenso de analistas y estimaciones,ficha,should,yes,no,S12 bug [object Object]
+Noticias de la empresa en ficha,ficha,could,yes,no,S12
+Cartera modelo: selección inicial por reglas,cartera,must,yes,no,S11
+Cartera: 1 cambio diario como máximo con cupos,cartera,must,yes,no,S11
+Cartera: bloqueo de ventas si miedo CNN menor que 25,cartera,should,yes,no,S11
+Cartera: referencia 50/30/20 en euros,cartera,must,yes,no,S11
+Cartera: serie diaria base 100 con gráfico,cartera,must,yes,no,S11 original genera punto al visitar; usar cron
+Cartera: diario de eventos,cartera,should,yes,no,S11
+Cartera: tabla de operaciones y posiciones,cartera,must,yes,no,S11
+Avisos legales en cada pantalla,legal,must,yes,no,no es recomendación
+Datos de Yahoo sin licencia,datos,skip,yes,no,usar proveedor con licencia para vender
+Índice CNN Fear and Greed,datos,skip,yes,no,propiedad de CNN; sustituir por indicador propio
+Contenido de noticias,datos,skip,yes,no,solo enlazar titulares

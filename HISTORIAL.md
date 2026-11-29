@@ -7,6 +7,7 @@ Bloque de traspaso entre sesiones. Lo más reciente arriba.
 - 103 commits desde el 11 de septiembre de 2026.
 - Se decide trabajar solo desde la carpeta del Mac (ver `CLAUDE.md`).
 - **Nombre unificado (29 nov):** `app-cartera-inversion-juanje` en carpeta del Mac, GitHub y Vercel. Antes: `cartera-app`, `Cartera-Inversion` y `cartera-inversion`.
+- **Documentación traída de 4_Videos Claude (29 nov):** `docs/aleinversor/` (recon.md, features.csv: estudio de investmentapp-six.vercel.app) y `docs/plan-ficha-valor.md`. Sesión aparte para AleInversor en `docs/aleinversor/`. `mejoras-jjtrading.md` sigue en `4_Videos Claude/inversor-ibex` (es de JJTrading Informes).
 - **Pattern Lab descartado (29 nov):** la rama `pattern-lab` (commit `038a6f4`, 26 oct) no se une a `main` y se borra de GitHub.
 
 ## Pendiente
