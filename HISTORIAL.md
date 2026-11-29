@@ -6,17 +6,17 @@ Bloque de traspaso entre sesiones. Lo más reciente arriba.
 - `main` en `8f1b646` (25 nov). Mac, GitHub y Vercel tienen la misma versión.
 - 103 commits desde el 11 de septiembre de 2026.
 - Se decide trabajar solo desde la carpeta del Mac (ver `CLAUDE.md`).
+- **Nombre unificado (29 nov):** `app-cartera-inversion-juanje` en carpeta del Mac, GitHub y Vercel. Antes: `cartera-app`, `Cartera-Inversion` y `cartera-inversion`.
 - **Pattern Lab descartado (29 nov):** la rama `pattern-lab` (commit `038a6f4`, 26 oct) no se une a `main` y se borra de GitHub.
 
 ## Pendiente
 - **Ramas ya unidas a `main`, se pueden borrar:** `ficha-valor`, `valoracion-fcf`, `irpf-por-tramos`, `euros-tr`, `prueba-ideas-visuales`.
-- **8 copias antiguas** (`cartera-app copia` a `copia 8`, septiembre) en la carpeta superior: archivar o borrar.
 
 ## Fallos conocidos
 - Ninguno conocido a 29 nov 2026.
 
 ## Siguiente paso
-- Por decidir: borrar las 5 ramas ya unidas y archivar las 8 copias antiguas.
+- Por decidir: borrar las 5 ramas ya unidas a `main`.
 
 ## Hecho
 ### Noviembre 2026

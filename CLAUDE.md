@@ -7,11 +7,12 @@ App personal de Juanje para seguir sus inversiones: cartera y seguimiento, resum
 Se usa en ordenador y en iPhone. Todo cambio debe verse bien en los dos.
 
 ## Dónde vive
-- **Carpeta de trabajo (única):** `/Volumes/WD_Black/_2_Repositorios GitHub/Cartera_APP_JuanJe/cartera-app` en el Mac.
-- **Código e historial:** GitHub `jjesusmj/Cartera-Inversion`. Rama `main` = producción. El repositorio es **público**.
-- **Publicación:** Vercel, proyecto `cartera-inversion` → https://cartera-inversion-puce.vercel.app. Cada subida a `main` se publica sola.
+- **Carpeta de trabajo (única):** `/Volumes/WD_Black/_2_Repositorios GitHub/app-cartera-inversion-juanje` en el Mac.
+- **Código e historial:** GitHub `jjesusmj/app-cartera-inversion-juanje`. Rama `main` = producción. El repositorio es **público**.
+- **Publicación:** Vercel, proyecto `app-cartera-inversion-juanje` → https://cartera-inversion-puce.vercel.app. Cada subida a `main` se publica sola.
 - **Datos del usuario:** Firebase Firestore.
-- Las carpetas `cartera-app copia…` de la carpeta superior son copias antiguas. No se usan.
+- Nombre único en todas partes: `app-cartera-inversion-juanje` (carpeta, GitHub y Vercel). La dirección pública se mantiene.
+- Copias antiguas de septiembre archivadas en `_2_Repositorios GitHub/_archivo/app-cartera-inversion-juanje_copias_sep2026`. No se usan.
 
 ## Cómo está hecha
 - React 18 + Vite 5. Sin framework de servidor.
