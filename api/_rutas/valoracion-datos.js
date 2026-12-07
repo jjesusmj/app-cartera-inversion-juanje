@@ -165,9 +165,15 @@ export default async function handler(req, res) {
         const ult = ultimo(dil);
         if (ult) {
           const ratio = splits.filter((s) => s.fecha > ult.end).reduce((p, s) => p * s.ratio, 1);
-          acciones = ult.val * ratio;
-          accionesFuente = 'SEC EDGAR (acciones diluidas medias del último periodo)';
-          fuente('Acciones diluidas', 'SEC EDGAR', ult.end);
+          const dil = ult.val * ratio;
+          // Algunas empresas declaran en EDGAR las acciones en millones (p. ej. 708,3): menos de
+          // un millón no es creíble y se queda Yahoo. Si no, manda EDGAR, que suma todas las
+          // clases de acciones (Yahoo da solo una en GOOG o DELL).
+          if (dil >= 1e6) {
+            acciones = dil;
+            accionesFuente = 'SEC EDGAR (acciones diluidas medias del último periodo)';
+            fuente('Acciones diluidas', 'SEC EDGAR', ult.end);
+          } else avisos.push(`Las acciones diluidas de EDGAR (${dil}) no son creíbles (¿en millones?): se usa Yahoo.`);
         }
         const divisaSec = facts?.facts?.['us-gaap']?.OperatingIncomeLoss?.units?.USD ? 'USD' : null;
         if (divisaSec) {

@@ -341,10 +341,28 @@ test('automática: sin consenso o sin crecimiento no se valora y dice por qué',
   assert.equal(sinCons.valorada, false);
   assert.match(sinCons.motivo, /consenso/);
   const pocos = { ...DATOS, anios: DATOS.anios.map((a) => ({ ...a, beneficioSin: null })) };
-  const sinCrec = valoracionAutomatica(pocos);
+  // Sin histórico ni +5 años: usa el crecimiento del consenso del año 2 (2,42 / 2,2 − 1 = 10 %)
+  const conSiguiente = valoracionAutomatica(pocos, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(conSiguiente.valorada, true);
+  assert.ok(conSiguiente.valoracion.reglas.some((r) => /consenso del año 2 10 %/.test(r.texto)));
+  const consBaja = { ...pocos, consenso: { ...DATOS.consenso, siguiente: { ...DATOS.consenso.siguiente, bpa: -1 } } };
+  const sinCrec = valoracionAutomatica(consBaja);
   assert.equal(sinCrec.valorada, false);
   assert.match(sinCrec.motivo, /crecimiento/);
   assert.equal(valoracionAutomatica({ ...DATOS, error: 'x' }).valorada, false);
+});
+
+test('automática: consenso que no cuadra con el BPA de hoy', () => {
+  // ADR: el consenso llegó convertido dos veces con fx 0,03 → se deshace la conversión
+  const doble = { ...DATOS, fx: 0.03, consenso: { ...DATOS.consenso, anioActual: { ...DATOS.consenso.anioActual, bpa: 2.2 * 0.03 }, siguiente: { ...DATOS.consenso.siguiente, bpa: 2.42 * 0.03 } } };
+  const r = valoracionAutomatica(doble, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(r.valorada, true);
+  assert.ok(Math.abs(r.valoracion.entradas.consenso.anioActual.bpa - 2.2) < 1e-9);
+  assert.ok(r.valoracion.avisos.some((t) => /moneda de cotización/.test(t)));
+  // Sin moneda que lo explique (p. ej. acciones mal) → no se valora
+  const mal = valoracionAutomatica({ ...DATOS, acciones: DATOS.acciones / 1e6 });
+  assert.equal(mal.valorada, false);
+  assert.match(mal.motivo, /no cuadra/);
 });
 
 test('automática: sin mediana del PER usa solo tabla y puntos', () => {

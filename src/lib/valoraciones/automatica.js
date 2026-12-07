@@ -28,12 +28,12 @@
 // 10. Dividendo del año en curso: el mayor entre el anual de Yahoo y el pagado el
 //     último ejercicio; después, la regla general de dividendo.js.
 
-import { fcfAjustado } from './valor.js';
+import { fcfAjustado, valorar } from './valor.js';
 import { multiploJusto, pesosMultiplos, crecimientoBPA } from './multiploJusto.js';
 import { puntosSorpresa, factorFiabilidad } from './fiabilidad.js';
 import { dividendos } from './dividendo.js';
 
-export const REGLAS_VERSION = 1;
+export const REGLAS_VERSION = 2;
 const M = 1e6;
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const media = (xs) => {
@@ -102,8 +102,8 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   if (d.error) return no(`Sin datos: ${d.error}`);
   const anios = (d.anios || []).filter((a) => esNum(a.ventas)).slice(-4);
   const ult3 = anios.slice(-3);
-  const cons0 = d.consenso?.anioActual;
-  const cons1 = d.consenso?.siguiente;
+  let cons0 = d.consenso?.anioActual;
+  let cons1 = d.consenso?.siguiente;
   if (!cons0?.fin || !esNum(cons0.bpa) || !esNum(cons1?.bpa)) return no('Yahoo no da consenso de BPA del año en curso y del siguiente.');
   if (!esNum(d.acciones) || d.acciones <= 0) return no('Sin número de acciones.');
   if (!d.ttm || !esNum(d.ttm.beneficioSin)) return no('Sin cuentas de los últimos 12 meses.');
@@ -135,6 +135,21 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   const bpaHist = anios.map((a) => (esNum(a.beneficioSin) && esNum(a.acciones) && a.acciones > 0 ? a.beneficioSin / a.acciones : null));
   const crecHist = cagrSerie(bpaHist);
   const bpaHoy = d.ttm.beneficioSin / d.acciones;
+  // Coherencia del consenso con el BPA de hoy: en algunos ADR Yahoo da el BPA del
+  // consenso ya en la moneda de cotización y la ruta lo convierte otra vez.
+  if (bpaHoy > 0 && cons0.bpa > 0) {
+    const r = cons0.bpa / bpaHoy;
+    const dentro = (x) => x >= 0.25 && x <= 4;
+    if (!dentro(r)) {
+      if (esNum(d.fx) && d.fx > 0 && d.fx !== 1 && dentro(r / d.fx)) {
+        cons0 = { ...cons0, bpa: cons0.bpa / d.fx };
+        cons1 = { ...cons1, bpa: cons1.bpa / d.fx };
+        avisos.push('El BPA del consenso venía ya en la moneda de cotización: se deshace la conversión de moneda.');
+      } else {
+        return no(`El BPA del consenso (${r1(cons0.bpa)}) no cuadra con el de los últimos 12 meses (${r1(bpaHoy)}): revisar acciones o moneda.`);
+      }
+    }
+  }
   const crecConsenso = bpaHoy > 0 && cons1.bpa > 0 ? Math.pow(cons1.bpa / bpaHoy, 1 / 2) - 1 : null;
   const fiab = nota != null
     ? factorFiabilidad(nota, { crecConsenso: crecConsenso != null ? crecConsenso * 100 : undefined, crecHistorico: crecHist != null ? crecHist * 100 : undefined })
@@ -148,12 +163,16 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
 
   // --- Crecimiento de los años 3 a 5 (regla 2) ---
   const objetivos = [d.consenso?.crec5, crecHist].filter(esNum);
-  if (!objetivos.length) return no('Sin crecimiento a 5 años de Yahoo ni histórico del BPA para proyectar los años 3 a 5.');
+  // Sin +5 años ni histórico (p. ej. pérdidas al inicio): crecimiento del consenso del año 2.
+  const crecSiguiente = cons0.bpa > 0 && cons1.bpa > 0 ? cons1.bpa / cons0.bpa - 1 : null;
+  const sinObjetivos = !objetivos.length;
+  if (sinObjetivos && esNum(crecSiguiente)) objetivos.push(crecSiguiente);
+  if (!objetivos.length) return no('Sin crecimiento a 5 años de Yahoo, ni histórico del BPA, ni consenso positivo de los dos años para proyectar los años 3 a 5.');
   const gObjetivo = Math.max(Math.min(...objetivos, 0.2), -0.2);
   const g2 = cons0.bpa > 0 ? cons1.bpa / cons0.bpa - 1 : gObjetivo;
   regla(
     `Años 3-5: el crecimiento del BPA va de ${r1(g2 * 100)} % (año 2 del consenso) a ${r1(gObjetivo * 100)} % ` +
-      `(menor entre ${esNum(d.consenso?.crec5) ? `+5 años ${r1(d.consenso.crec5 * 100)} %, ` : ''}${crecHist != null ? `histórico ${r1(crecHist * 100)} %, ` : ''}y 20 %).`,
+      `(menor entre ${esNum(d.consenso?.crec5) ? `+5 años ${r1(d.consenso.crec5 * 100)} %, ` : ''}${crecHist != null ? `histórico ${r1(crecHist * 100)} %, ` : ''}${sinObjetivos ? `consenso del año 2 ${r1(crecSiguiente * 100)} % (no hay +5 años ni histórico), ` : ''}y 20 %).`,
     'Yahoo Finance'
   );
 
@@ -269,6 +288,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   punto(deudaEbitda > 3, -2, 'deuda neta mayor de 3 veces el EBITDA');
   const totalPuntos = puntos.reduce((s, p) => s + p.valor, 0);
   const mj = multiploJusto({ g, roic: roic ?? 10, puntos: totalPuntos, medianaPER: medianaPER5, impuestos });
+  if (!(mj.base.per > 0) || !(mj.pesimista.per > 0)) return no(`El múltiplo justo sale negativo o cero (PER base ${mj.base.per}x, pesimista ${mj.pesimista.per}x): el crecimiento esperado no permite valorar por múltiplos.`);
   regla(
     `Múltiplo justo: g ${r1(mj.pasos.g)} %, ROIC ${roic != null ? r1(roic) + ' %' : '— (se toma 10 %)'} → tabla ${r1(mj.pasos.tabla)}x; ` +
       `puntos ${totalPuntos >= 0 ? '+' : ''}${totalPuntos}${puntos.length ? ` (${puntos.map((p) => `${p.valor > 0 ? '+' : ''}${p.valor} ${p.texto}`).join('; ')})` : ''}; ` +
@@ -295,6 +315,12 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   regla('Optimista y pesimista: sus múltiplos y el crecimiento de los años 3-5 × 1,25 y × 0,6.', 'Regla general');
   const quitarVentas = (anios5) => anios5.map(({ ventas, ...resto }) => resto);
   const esc = (p, mult) => ({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult, dpa: p.dpa });
+  // Si ningún múltiplo sobrevive a la regla del 40 % o el valor sale negativo, no se valora.
+  for (const [nombre, p, mult] of [['base', base, mj.base], ['optimista', opt, mj.optimista], ['pesimista', pes, mj.pesimista]]) {
+    const v = valorar({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult, pesos, usar });
+    if (!v.usados.length) return no(`Escenario ${nombre}: ningún múltiplo da un valor aprovechable (PER, EV/EBIT y EV/FCF se descartan por la regla del 40 % o por valores negativos).`);
+    if (!(v.viHoy > 0)) return no(`Escenario ${nombre}: el valor intrínseco sale negativo o cero.`);
+  }
 
   return {
     valorada: true,

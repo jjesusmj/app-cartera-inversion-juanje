@@ -2,6 +2,50 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — fase 5 (datos reales gratis) — 7 dic 2026
+Rama `jj-valoraciones` (sin unir a `main`).
+
+### Hecho
+- Ruta `api/_rutas/valoracion-datos.js` (dentro de la única función `api/[ruta].js`). Datos gratis:
+  - Yahoo Finance: cuentas anuales y de 12 meses, balance, consenso del año en curso y el siguiente, +5 años, sorpresas del BPA, dividendos, próximos resultados.
+  - SEC EDGAR (solo EE. UU., necesita `SEC_USER_AGENT`): acciones diluidas y EBIT de hasta 10 años.
+  - Frankfurter para cambio de moneda.
+- `src/lib/valoraciones/automatica.js` (función pura): convierte esos datos en una valoración con las reglas acordadas. Cada valoración guarda sus reglas, fuentes y avisos y sale marcada «automática · no revisada».
+- Guardado en Firestore en `valoraciones/{titular}/tickers/{ticker}`. Se aparta del `valoraciones/{titular}/{ticker}` pedido porque Firestore no acepta esa ruta como documento.
+- Se recalcula si falta, si tiene más de 7 días, si ya salieron resultados nuevos o si cambian las reglas (`REGLAS_VERSION`, ahora 2). Botón «Actualizar valoración» en la ficha. Cotización cada 60 s con el mercado abierto.
+- Ficha con pestañas nuevas: Estados financieros, Múltiplos históricos y Seguimiento.
+- Arreglos tras probar con la cartera real (versión 2 de las reglas):
+  - Acciones de EDGAR por debajo de un millón (MCD las declara en millones): se usa Yahoo. Si no, manda EDGAR, porque suma todas las clases (Yahoo da una sola en GOOG y DELL).
+  - Consenso del BPA que no cuadra con el de 12 meses (×0,25 a ×4):
+    - Si lo explica la moneda (ADR como TSM), se deshace la conversión.
+    - Si no, la empresa no se valora y se dice el motivo.
+  - Sin +5 años ni histórico del BPA (pérdidas al inicio, como UBER): los años 3-5 usan el crecimiento del consenso del año 2.
+  - No se valora, con el motivo, si el múltiplo justo sale ≤ 0, si no queda ningún múltiplo tras la regla del 40 % o si el valor sale ≤ 0.
+- Pruebas: 228 en `npm test`, todas pasan; build correcto.
+- Prueba con la cartera y el seguimiento reales, en local y sin escribir en Firestore:
+  - Juanje: 26 de 38 valoradas.
+  - Almudena: 2 de 2 (ORCL y FN).
+
+### Sin valorar (motivo)
+- Ningún múltiplo aprovechable tras la regla del 40 %: AMZN, ANT, NKE, NVDA, RDDT, SAN.MC, TSLA, VST.
+- Sin crecimiento a 5 años, ni histórico, ni consenso positivo: ASTS, CLR.MC, CRWV.
+- Beneficio y EBIT negativos: SPCX.
+
+### Fallos conocidos
+- Valores muy bajos que hay que revisar (margen muy negativo):
+  - AMD, HPE y MRVL: salen cíclicas por el EBIT de 10 años de EDGAR.
+  - AMD: el ROIC queda bajo por el fondo de comercio de Xilinx.
+  - MCD y PEP: penalizan la mucha deuda y el ROIC.
+  - MC.PA y JNJ: PER justo bajo.
+- Europa: el histórico de Yahoo es corto, así que no hay mediana del PER de 5 años («—»). El múltiplo justo usa solo tabla y puntos.
+- Fiabilidad: solo con unas 4 sorpresas del BPA (datos limitados). Sin sorpresas (MC.PA, TEP.PA) es baja por prudencia.
+- La vista previa escribe en el Firestore real (colección nueva `valoraciones`).
+- Ver la vista previa de Vercel pide iniciar sesión.
+
+### Siguiente paso
+- Revisión de Juanje de las valoraciones y de los casos raros.
+- Después, fase 4: buscador doble.
+
 ## JJ Valoraciones — fase 2 (motor de cálculo) — 7 dic 2026
 Rama `jj-valoraciones` (sin unir a `main`). Especificación y criterios C1-C19: Claude Doc «JJ Valoraciones · Fase 1».
 
