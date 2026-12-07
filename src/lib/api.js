@@ -507,3 +507,9 @@ export async function obtenerHistoricoMultiplo(symbol, currency, market) {
   cacheHistoricoMultiplo.set(clave, d);
   return d;
 }
+
+// ---------- JJ Valoraciones: una valoración por ticker (solo lectura en la fase 3) ----------
+export async function listarValoraciones() {
+  const snap = await getDocs(collection(db, 'valoraciones'));
+  return Object.fromEntries(snap.docs.map((d) => [d.id, { symbol: d.id, ...d.data() }]));
+}

@@ -229,3 +229,59 @@ test('dividendo: crece min(tope, BPA), ≥ 0, con límites del 60 % del BPA y de
   const tope = dividendos({ anunciado: 2, tope: 0.06, crecBPA: 0.1, bpa: [10, 3], fcfAccion: [10, 10] });
   assert.ok(cerca(tope[1], 1.8)); // 60 % del BPA
 });
+
+// ---------- De la valoración guardada a la fila de la tabla ----------
+// Documento de prueba con cifras redondas (no es ninguna empresa real).
+import { valoracionCompleta, calcularEscenarios, filaValoracion } from '../src/lib/valoraciones/index.js';
+
+const punto = (k) => ({ bpa: 5 * k, ebit: 600 * k, fcf: 500 * k, deudaNeta: 100, acciones: 100 });
+const escenarioPrueba = (k, per) => ({
+  hoy: punto(1),
+  anios: [punto(1.1 * k), punto(1.2 * k), punto(1.3 * k)],
+  mult: { per, ev_ebit: per * 0.8, ev_fcf: per },
+  dpa: [1, 1.05, 1.1],
+});
+const DOC = {
+  symbol: 'PRUEBA', fecha: '2026-11-01', moneda: 'USD',
+  cierres: ['2026-12-31', '2027-12-31', '2028-12-31'],
+  pesos: { per: 0.25, ev_ebit: 0.35, ev_fcf: 0.4 },
+  fiabilidad: { nota: 55 },
+  escenarios: { base: escenarioPrueba(1, 20), optimista: escenarioPrueba(1.1, 23), pesimista: escenarioPrueba(0.9, 17) },
+};
+
+test('sin datos suficientes la empresa queda «sin valorar»', () => {
+  assert.equal(valoracionCompleta(null), false);
+  assert.equal(valoracionCompleta({ symbol: 'X' }), false);
+  assert.equal(filaValoracion({ symbol: 'X' }, { precio: 10, hoy: '2026-12-07' }).valorada, false);
+  assert.equal(valoracionCompleta(DOC), true);
+});
+
+test('fila: VI, margen, veredicto, precio máximo, capitalización y CAGR', () => {
+  const f = filaValoracion(DOC, { precio: 80, hoy: '2026-12-07', margenExigido: 0.25 });
+  const esc = calcularEscenarios(DOC).base;
+  assert.ok(cerca(f.vi, esc.viHoy));
+  assert.ok(cerca(f.margen, 1 - 80 / f.vi));
+  assert.equal(f.veredicto, veredicto(80, f.vi));
+  assert.ok(cerca(f.precioMax, f.vi * 0.75));
+  assert.ok(cerca(f.capitalizacion, 8000));
+  assert.ok(cerca(f.perForward, 80 / 5.5));
+  assert.equal(f.nivelFiabilidad, 'media');
+  assert.ok(f.cagr > f.cagrSinDiv);
+  // sin precio: no hay margen ni CAGR, pero sí valor
+  const sin = filaValoracion(DOC, { precio: null, hoy: '2026-12-07' });
+  assert.equal(sin.margen, null);
+  assert.ok(sin.vi > 0);
+});
+
+test('escenario ponderado = 50/25/25 de los tres', () => {
+  const e = calcularEscenarios(DOC);
+  assert.ok(cerca(e.ponderado.viHoy, 0.5 * e.base.viHoy + 0.25 * e.optimista.viHoy + 0.25 * e.pesimista.viHoy));
+  const f = filaValoracion(DOC, { precio: 80, hoy: '2026-12-07', escenario: 'ponderado' });
+  assert.ok(cerca(f.vi, e.ponderado.viHoy));
+});
+
+test('cierres ya pasados no entran en la CAGR', () => {
+  const f = filaValoracion(DOC, { precio: 80, hoy: '2027-03-01' });
+  assert.ok(f.cagr != null);
+  assert.equal(filaValoracion(DOC, { precio: 80, hoy: '2029-01-01' }).cagr, null);
+});

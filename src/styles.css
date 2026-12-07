@@ -3019,3 +3019,79 @@ tr.ficha-row > td { padding: 0 !important; }
   .leyenda-tonos { justify-content: center; }
   .leyenda-tono-caja { width: 20px; }
 }
+
+/* --- JJ Valoraciones --- */
+.jjv .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.jjv-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 4px 0 16px; }
+.jjv-seg { display: inline-flex; background: var(--bg-inset); border-radius: 8px; padding: 2px; gap: 2px; margin-bottom: 12px; }
+.jjv-controles .jjv-seg { margin-bottom: 0; }
+.jjv-seg button { all: unset; cursor: pointer; font-size: 13px; padding: 7px 14px; border-radius: 6px; color: var(--ink-dim); text-align: center; }
+.jjv-seg button.active { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.jjv-seg button:focus-visible { outline: 2px solid var(--accent); }
+.jjv-margen { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-dim); }
+.jjv-margen input { width: 56px; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); text-align: right; font-family: inherit; }
+
+.jjv-tabla { font-size: 12px; }
+.jjv-tabla th { padding: 8px 5px; white-space: nowrap; font-size: 10.5px; }
+.jjv-tabla td { padding: 8px 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.jjv-tabla .num { text-align: right; white-space: nowrap; }
+.jjv-ordenable { cursor: pointer; user-select: none; }
+.jjv-ordenable:hover { color: var(--ink); }
+.jjv-nombre { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jjv-tenue { color: var(--ink-faint); }
+.jjv-sin { color: var(--ink-faint); font-style: italic; }
+.jjv-bien { color: var(--gain); }
+.jjv-mal { color: var(--loss); }
+.jjv-medio { color: var(--warn); }
+
+.jjv-veredicto { display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 7px; border-radius: 999px; white-space: nowrap; color: #fff; }
+.jjv-v-INF { background: var(--t-verde-f); }
+.jjv-v-JUS { background: var(--t-gris); }
+.jjv-v-SOB { background: var(--t-rojo-f); }
+
+.jjv-barra { position: relative; height: 10px; min-width: 72px; background: var(--bg-inset); border-radius: 5px; margin: 6px 0; }
+.jjv-barra-zona { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gain-bg); border-right: 2px solid var(--gain); border-radius: 5px 0 0 5px; }
+.jjv-barra-vi { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); transform: translateX(-1px); }
+.jjv-barra-precio { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-6px, -50%); border: 2px solid var(--bg); }
+.jjv-bajo { background: var(--gain); }
+.jjv-alto { background: var(--loss); }
+.jjv-52 { white-space: nowrap; font-size: 11.5px; }
+.jjv-fecha { white-space: nowrap; }
+.jjv-tarjetas .jjv-52 br { display: none; }
+.jjv-fiab { font-size: 12px; white-space: nowrap; }
+.jjv-fiab-alta { color: var(--gain); }
+.jjv-fiab-media { color: var(--warn); }
+.jjv-fiab-baja { color: var(--loss); }
+.jjv-botones { display: inline-flex; gap: 6px; }
+.jjv-boton { padding: 6px 9px; }
+.jjv-tabla .jjv-boton { font-size: 12px; }
+.jjv-boton:disabled { opacity: 0.4; cursor: default; }
+.jjv-pie { margin-top: 14px; max-width: 760px; }
+
+.jjv-modal { width: 620px; }
+.jjv-historia { font-size: 14px; line-height: 1.5; margin: 0 0 14px; }
+.jjv-datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 14px; }
+.jjv-datos span { display: block; font-size: 11.5px; color: var(--ink-faint); }
+.jjv-datos b { font-size: 15px; }
+.jjv-nota { font-size: 13px; margin: 10px 0; }
+.jjv-fuentes { font-size: 13px; padding-left: 18px; }
+.jjv-fila-activa td { background: var(--prim-suave); }
+
+.jjv-tarjetas .card { display: flex; flex-direction: column; gap: 6px; }
+.jjv-min0 { min-width: 0; }
+.jjv-tarjeta-linea { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; }
+.jjv-tarjeta-datos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.jjv-tarjeta-datos span { display: block; font-size: 11px; color: var(--ink-faint); }
+.jjv-tarjeta-datos b { font-size: 14px; }
+.jjv-orden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-dim); }
+
+@media (max-width: 720px) {
+  .jjv-controles { flex-direction: column; align-items: stretch; }
+  .jjv-seg { display: flex; }
+  .jjv-seg button { flex: 1; padding: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+  .jjv-margen input { min-height: 44px; }
+  .jjv-boton { min-height: 44px; min-width: 44px; }
+  .jjv-botones { display: flex; width: 100%; }
+  .jjv-botones .jjv-boton { flex: 1; justify-content: center; }
+  .jjv-datos { grid-template-columns: 1fr; }
+}

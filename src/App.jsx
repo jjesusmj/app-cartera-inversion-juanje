@@ -5,6 +5,7 @@ import Watchlist from './components/Watchlist';
 import Resumen from './components/Resumen';
 import Renta from './components/Renta';
 import Valoracion from './components/Valoracion';
+import JJValoraciones from './components/JJValoraciones';
 import TamanoPosicion from './components/TamanoPosicion';
 import BuyForm from './components/BuyForm';
 import SaleForm from './components/SaleForm';
@@ -300,7 +301,7 @@ export default function App() {
     obtenerPerfiles(clavesSimbolos.split(',')).then(setPerfiles);
   }, [clavesSimbolos]);
 
-  const vistaConPrecios = view === 'cartera' || view === 'watchlist' || view === 'resumen' || view === 'valoracion' || view === 'tamano' || view === 'ficha' || view === 'mercado';
+  const vistaConPrecios = view === 'cartera' || view === 'watchlist' || view === 'resumen' || view === 'valoracion' || view === 'valoraciones' || view === 'tamano' || view === 'ficha' || view === 'mercado';
   const pull = usePullToRefresh(() => {
     if (!pricesLoading) refreshPrices();
   }, vistaConPrecios);
@@ -601,6 +602,7 @@ export default function App() {
                 onToggleFavorito={ro(handleToggleFavorito)}
               />
             )}
+            {view === 'valoraciones' && <JJValoraciones openLots={openLots} watchlist={watchlist} prices={prices} />}
             {view === 'tamano' && (
               <TamanoPosicion
                 owner={owner}

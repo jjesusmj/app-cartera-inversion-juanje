@@ -7,6 +7,7 @@ const ITEMS = [
   { id: 'watchlist', label: 'Seguimiento' },
   { id: 'resumen', label: 'Resumen' },
   { id: 'valoracion', label: 'Valoración' },
+  { id: 'valoraciones', label: 'Valoraciones' },
   { id: 'renta', label: 'Declaración' },
 ];
 

@@ -27,8 +27,16 @@ Rama `jj-valoraciones` (sin unir a `main`). Especificación y criterios C1-C19: 
 7. **Regla del 40 %:** mediana de los tres, también el marcado «no usar». Se aplica al valor de hoy y a la suma de 5 años.
 - Caso MMM añadido: VI hoy 140,75 (esperado 140,75), CAGR 3,589 % (esperado 3,589 %).
 
+### Fase 3 (en curso) — menú Valoraciones
+- Nueva entrada «Valoraciones» en el menú (Mi cartera; en iPhone, dentro de «Más»). Componente `src/components/JJValoraciones.jsx`.
+- Universo: acciones de Cartera y Seguimiento del titular activo.
+- Lee la colección `valoraciones` de Firestore (un documento por ticker; formato descrito en `src/lib/valoraciones/modelo.js`). Solo lectura. Hoy no hay ninguna guardada: todas salen «sin valorar» hasta la fase 5.
+- Tabla con 12 columnas (empresa y tamaño, veredicto, barra precio/valor, margen, CAGR, múltiplo de salida, PER fwd, datos a, cotización, 52 semanas, fiabilidad, Resumen y +). Escenarios Base/Pesimista/Optimista/Ponderado. Margen editable (25 % por defecto, guardado en el navegador). Orden por margen, CAGR, tamaño y empresa.
+- Resumen (historia, múltiplos, valor, precio máximo, modelo año a año) y ficha con pestañas Valoración, Escenarios, Supuestos y Fuentes.
+- iPhone: tarjetas en vez de tabla. Comprobado con datos de prueba (fuera del repo): 390 px sin desplazamiento horizontal y botones de 44 px; en ordenador a 1440 px la tabla cabe (1138 px de 1140).
+
 ### Pendiente
-- Fase 3: menú Valoraciones con tabla, escenarios, margen editable, resumen y ficha.
+- Fase 3, lo que falta: pestañas de la ficha con Estados financieros, Múltiplos históricos y Seguimiento (necesitan los datos de la fase 5); tema oscuro (la app aún no tiene); cotización cada 60 s.
 - Fase 4: buscador doble (tu universo + todo el mercado) y valoración rápida.
 - Fase 5: datos reales gratis (Yahoo / SEC EDGAR) para la cartera y el seguimiento.
 - Sin hacer: modelo de tres estados, BPA normalizado de cíclicas, «si un año está hundido usar el siguiente».
@@ -37,7 +45,7 @@ Rama `jj-valoraciones` (sin unir a `main`). Especificación y criterios C1-C19: 
 - Ninguno. El veredicto usa una tolerancia de 1e-9 para que un margen del 10 % exacto cuente como INF.
 
 ### Siguiente paso
-- Fase 3 en marcha en la misma rama.
+- Revisión de Juanje de la vista previa en ordenador e iPhone. Después, fase 4 (buscador doble) o fase 5 (datos reales) para que dejen de salir «sin valorar».
 
 ## Estado actual — 29 nov 2026
 - `main` en `8f1b646` (25 nov). Mac, GitHub y Vercel tienen la misma versión.

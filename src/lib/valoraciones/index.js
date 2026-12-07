@@ -4,3 +4,4 @@ export * from './cagr.js';
 export * from './multiploJusto.js';
 export * from './fiabilidad.js';
 export * from './dividendo.js';
+export * from './modelo.js';
