@@ -2,6 +2,34 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — cierre de pendientes (reglas v6) — 7 dic 2026
+
+### Hecho
+- **Regla 18** (`valor.js`): un múltiplo con valor negativo o nulo (hoy o algún año) queda fuera de la mediana de la regla del 40 % y del cálculo. Un múltiplo sobre una magnitud negativa no da precio. El respaldo del 40 % también mide su mediana solo con valores positivos.
+- **Regla 19** (`automatica.js`): utilities reguladas = sector Utilities salvo los productores independientes (venden a precio de mercado; por eso VST no cambia).
+  - Pesos PER 60 / EV-EBIT 40 / EV-FCF 0. El EV/FCF no se calcula, así tampoco entra en la mediana: es una exclusión de raíz, no a mano.
+  - El −2 por deuda solo pasa de 6 veces el EBITDA (en vez de 3).
+  - Clase «utility» en la ficha.
+- `REGLAS_VERSION` = 6: las valoraciones guardadas se recalculan solas.
+- Antes → después (escenario base):
+  - IBE.MC: 3,94 € (−510 %, solo EV/EBIT) → 9,39 € (−156 %, PER + EV/EBIT). PER justo 10,5x → 12,5x. El mercado paga 26x.
+  - ELE.MC: 22,19 € → 22,89 €.
+  - NEE: sin valorar → 63,60 $ (−37,5 %, solo PER; su EV/EBIT sale negativo).
+  - RDDT (regla 18): 44,39 $ con baja confianza → 88,13 $ (−10,5 %).
+  - TEF.MC: mismo valor, pero ahora marcada «baja confianza».
+- **C14:** pestaña «Resumen final» en la ficha: cotización y de cuándo es, valor, margen, precio máximo, CAGR, dividendo y rentabilidad, valor de cada año y «por qué sale este resultado».
+- **C7:** la pantalla Valoraciones dice a qué hora se actualizaron las cotizaciones.
+- **C8:** si falla la descarga de precios, se queda el último precio y la pantalla lo avisa (también por valor, si solo falla alguno). Probado en local forzando un error 500 en `/api/prices`.
+- **C16:** medido con la app real (menú lateral de 220 px) y Firestore simulado.
+  - A 1440 px la tabla se pasaba 45 px. Arreglado: «automática · no revisada» va en dos líneas y ahora cabe justa.
+  - Por debajo (1280 px) la tabla se desplaza dentro de su marco, no la página.
+- La columna «¿Cuenta?» de la ficha distingue entre «no se calcula», «negativo o cero», «marcado» y «se aleja >40 %».
+- Pruebas: 243, todas pasan; build correcto.
+
+### Fallos conocidos
+- ENEL.MI no se valora: el BPA del consenso (0,7) no cuadra con el de 12 meses (0,1).
+- Sin tema oscuro (C17): lo decide Juanje.
+
 ## JJ Valoraciones — fase 4: buscador doble — 7 dic 2026
 
 ### Hecho

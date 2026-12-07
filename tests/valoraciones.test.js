@@ -534,3 +534,36 @@ test('regla del 40 %: caso AMD (cada comprobación tiene su propia mediana)', ()
   assert.deepEqual(r.usados, ['ev_fcf']);
   assert.ok(r.respaldo);
 });
+
+// --- Regla 18: valores negativos o nulos fuera de la mediana y del cálculo ---
+test('regla 18: un múltiplo negativo o nulo no entra en la mediana ni en el valor', () => {
+  // Caso Iberdrola de antes: EV/FCF −0,25 bajaba la mediana y echaba a PER y EV/EBIT.
+  assert.deepEqual(multiplosUsados({ per: [9.65], ev_ebit: [7], ev_fcf: [-0.25] }), ['per', 'ev_ebit']);
+  assert.deepEqual(multiplosUsados({ per: [10], ev_ebit: [9], ev_fcf: [0] }), ['per', 'ev_ebit']);
+  // Un año negativo basta para dejarlo fuera de la suma de 5 años.
+  assert.deepEqual(multiplosUsados({ per: [10, 11], ev_ebit: [9, 10], ev_fcf: [12, -1] }), ['per', 'ev_ebit']);
+  // Si solo queda uno positivo, cuenta él solo.
+  assert.deepEqual(multiplosUsados({ per: [10], ev_ebit: [-3], ev_fcf: [-1] }), ['per']);
+});
+
+// --- Regla 19: utilities reguladas ---
+import { esUtilityRegulada } from '../src/lib/valoraciones/index.js';
+test('regla 19: utilities reguladas con pesos 60/40/0, sin EV/FCF y deuda hasta 6 veces', () => {
+  assert.equal(esUtilityRegulada({ sector: 'Utilities', industria: 'Utilities - Regulated Electric' }), true);
+  assert.equal(esUtilityRegulada({ sector: 'Utilities', industria: 'Utilities - Independent Power Producers' }), false);
+  assert.equal(esUtilityRegulada({ sector: 'Technology', industria: 'Software' }), false);
+  // Deuda neta 1.200 / EBITDA 350 = 3,4 veces: con la regla general resta 2 puntos; en una utility, no.
+  const deuda = { ...DATOS, balance: { ...DATOS.balance, deuda: 1300 * MM, deudaNeta: 1200 * MM } };
+  const normal = valoracionAutomatica(deuda, { medianaPER5: 20, hoy: '2026-12-07' });
+  const util = valoracionAutomatica({ ...deuda, sector: 'Utilities', industria: 'Utilities - Regulated Electric' }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.ok(normal.valoracion.reglas.some((r) => /-2 deuda neta mayor de 3 veces/.test(r.texto)));
+  assert.ok(!util.valoracion.reglas.some((r) => /-2 deuda neta/.test(r.texto)));
+  assert.deepEqual(util.valoracion.pesos, { per: 0.6, ev_ebit: 0.4, ev_fcf: 0 });
+  assert.equal(util.valoracion.clase, 'utility');
+  const e = calcularEscenarios(util.valoracion).base;
+  assert.equal(e.valoresHoy.ev_fcf, null);
+  assert.ok(!e.usados.includes('ev_fcf'));
+  // Por encima de 6 veces sí resta.
+  const mucha = valoracionAutomatica({ ...deuda, sector: 'Utilities', industria: 'Utilities - Diversified', balance: { ...deuda.balance, deudaNeta: 2200 * MM } }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.ok(mucha.valoracion.reglas.some((r) => /-2 deuda neta mayor de 6 veces/.test(r.texto)));
+});

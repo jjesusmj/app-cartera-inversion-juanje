@@ -48,11 +48,14 @@ function mediana(xs) {
 // Qué múltiplos cuentan. objetivos = { per: [..], ev_ebit: [..], ev_fcf: [..] }
 // (valores por acción de cada año proyectado; se suman). usar = { per: false, ... }
 // marca los que el analista excluye a mano.
+// Regla 18 (decidida el 7 dic 2026): un múltiplo con valor negativo o nulo (hoy o en
+// cualquier año) queda fuera de la mediana y del cálculo: un múltiplo aplicado a una
+// magnitud negativa (FCF, EBIT o BPA en pérdidas) no da un precio con sentido.
 export function multiplosUsados(objetivos, usar = {}) {
   const sumas = {};
   for (const k of MULTIPLOS) {
     const serie = objetivos[k];
-    if (!serie || !serie.length || !serie.every(num)) continue;
+    if (!serie || !serie.length || !serie.every((x) => num(x) && x > 0)) continue;
     sumas[k] = serie.reduce((s, x) => s + x, 0);
   }
   // La mediana es la de los tres (los calculables), también los marcados «no usar».
@@ -123,7 +126,7 @@ export function valorar({ hoy, anios = [], mult, pesos, usar = {} }) {
 function respaldo40(vHoy, vAnios, candidatos) {
   if (!candidatos.length) return { usados: [], respaldo: null };
   const desvio = (k, valores) => {
-    const v = MULTIPLOS.map((m) => valores[m]).filter(num);
+    const v = MULTIPLOS.map((m) => valores[m]).filter((x) => num(x) && x > 0);
     const med = mediana(v);
     return med ? Math.abs(valores[k] / med - 1) : Infinity;
   };

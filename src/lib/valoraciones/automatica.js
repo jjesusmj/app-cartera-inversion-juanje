@@ -58,13 +58,21 @@
 //     los 12 meses solo sirven para el valor de hoy.
 // 14. Deuda (en la ruta): con normas de EE. UU., deuda financiera sin arrendamientos
 //     (su alquiler ya resta en el EBITDA); con NIIF, deuda total con arrendamientos.
+// 18. Un múltiplo con valor negativo o nulo (hoy o algún año) queda fuera de la mediana
+//     y del cálculo (valor.js): un múltiplo sobre una magnitud negativa no da precio.
+// 19. Utilities reguladas (decidido el 7 dic 2026): sector Utilities salvo los productores
+//     independientes (venden a precio de mercado, sin tarifa regulada). Su deuda alta es
+//     estructural (activos con retorno regulado) y su FCF sale negativo por la inversión
+//     en red: pesos PER 60 / EV-EBIT 40 / EV-FCF 0 (EV/FCF no se calcula, así tampoco
+//     entra en la mediana de la regla del 40 %: es una exclusión de raíz, no a mano) y el −2 por deuda
+//     solo si la deuda neta pasa de 6 veces el EBITDA (en vez de 3).
 
 import { fcfAjustado, valorar } from './valor.js';
 import { multiploJusto, pesosMultiplos, crecimientoBPA } from './multiploJusto.js';
 import { puntosSorpresa, factorFiabilidad } from './fiabilidad.js';
 import { dividendos } from './dividendo.js';
 
-export const REGLAS_VERSION = 5;
+export const REGLAS_VERSION = 6;
 const M = 1e6;
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const media = (xs) => {
@@ -84,6 +92,11 @@ const r3 = (x) => Number(x.toFixed(3));
 
 export function esBancoOAseguradora(d) {
   return /bank|banco|insurance|seguro|reinsurance/i.test(`${d.industria || ''}`);
+}
+
+// Regla 19: eléctricas y utilities reguladas (no los productores independientes).
+export function esUtilityRegulada(d) {
+  return d.sector === 'Utilities' && !/independent power/i.test(`${d.industria || ''}`);
 }
 
 // Caída pico-suelo más grande de una serie [{ fin, ebit }] (0,45 = 45 %), sin la
@@ -169,6 +182,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   if (!d.balance || !esNum(d.balance.deudaNeta)) return no('Sin deuda neta del último balance.');
 
   const banco = esBancoOAseguradora(d);
+  const utility = !banco && esUtilityRegulada(d);
   const acciones0 = d.acciones / M;
   const precio = d.precio;
 
@@ -391,7 +405,8 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   punto(roic > 40, 1, 'ROIC mayor del 40 %');
   punto(ciclica, -1, 'cíclica');
   punto(esNum(conversion) && conversion < 0.7, -1, 'convierte menos del 70 % del beneficio en caja');
-  punto(deudaEbitda > 3, -2, 'deuda neta mayor de 3 veces el EBITDA');
+  const topeDeuda = utility ? 6 : 3;
+  punto(deudaEbitda > topeDeuda, -2, `deuda neta mayor de ${topeDeuda} veces el EBITDA`);
   const totalPuntos = puntos.reduce((s, p) => s + p.valor, 0);
   const mj = multiploJusto({ g, roic: roic ?? 10, puntos: totalPuntos, medianaPER: medianaPER5, impuestos });
   if (!(mj.base.per > 0) || !(mj.pesimista.per > 0)) return no(`El múltiplo justo sale negativo o cero (PER base ${mj.base.per}x, pesimista ${mj.pesimista.per}x): el crecimiento esperado no permite valorar por múltiplos.`);
@@ -410,6 +425,13 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
     pesos = { per: 1, ev_ebit: 0, ev_fcf: 0 };
     usar = { ev_ebit: false, ev_fcf: false };
     regla('Banco o aseguradora: solo PER. EV/EBIT y EV/FCF no tienen sentido con su balance.', `Yahoo Finance, industria «${d.industria}»`);
+  } else if (utility) {
+    pesos = { per: 0.6, ev_ebit: 0.4, ev_fcf: 0 };
+    usar = { ev_fcf: false };
+    regla(
+      `Utility regulada: pesos 60/40/0. EV/FCF no se calcula ni entra en la mediana de la regla del 40 % (su FCF lo hunde la inversión en red) y la deuda solo resta puntos por encima de 6 veces el EBITDA${esNum(deudaEbitda) ? ` (tiene ${r1(deudaEbitda)} veces)` : ''}.`,
+      `Yahoo Finance, sector «${d.sector}», industria «${d.industria}»`
+    );
   } else {
     const p = pesosMultiplos({ conversionFCF: conversion ?? 1, deudaEbitda: deudaEbitda ?? 0 });
     pesos = { per: p.per, ev_ebit: p.ev_ebit, ev_fcf: p.ev_fcf };
@@ -420,7 +442,8 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   const pes = proyectar(0.6);
   regla('Optimista y pesimista: sus múltiplos y el crecimiento de los años 3-5 × 1,25 y × 0,6.', 'Regla general');
   const quitarVentas = (anios5) => anios5.map(({ ventas, ...resto }) => resto);
-  const esc = (p, mult) => ({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult, dpa: p.dpa });
+  // Utilities: sin múltiplo EV/FCF, así no cuenta ni en la mediana de la regla del 40 %.
+  const esc = (p, mult) => ({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult: utility ? { ...mult, ev_fcf: null } : mult, dpa: p.dpa });
   // Si ningún múltiplo sobrevive a la regla del 40 % o el valor sale negativo, no se valora.
   for (const [nombre, p, mult] of [['base', base, mj.base], ['optimista', opt, mj.optimista], ['pesimista', pes, mj.pesimista]]) {
     const v = valorar({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult, pesos, usar });
@@ -444,7 +467,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
       usar,
       fiabilidad: { nota, nivel: fiab.nivel, factor: fiab.factor, limitados: true },
       medianaPER5: esNum(medianaPER5) ? medianaPER5 : null,
-      clase: banco ? 'banco' : ciclica ? 'cíclica' : 'normal',
+      clase: banco ? 'banco' : utility ? 'utility' : ciclica ? 'cíclica' : 'normal',
       multiploJusto: { pasos: mj.pasos, puntos, sinDatos },
       historia: {
         base: `Valoración automática: consenso de analistas para ${cierres[0].slice(0, 4)} y ${cierres[1].slice(0, 4)}, y después el BPA converge hacia un crecimiento del ${r1(gObjetivo * 100)} %. Sin revisar.`,

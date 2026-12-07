@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listarValoraciones, guardarValoracion, obtenerDatosValoracion, obtenerHistoricoMultiplo } from '../lib/api';
 import { useSort } from '../lib/useSort';
-import { fmtCotizacion, fmtNumber, fmtDate } from '../lib/format';
+import { fmtCotizacion, fmtNumber, fmtDate, fmtHora } from '../lib/format';
 import { exchangeIdOf, exchangeById } from '../lib/exchanges';
 import BuscadorValoraciones from './BuscadorValoraciones';
 import { serieMultiplo, estadisticas } from '../lib/historicoMultiplo';
@@ -150,7 +150,57 @@ function ModeloAnual({ v, f, moneda }) {
 }
 
 // ---------- Ficha completa ----------
-const PESTANAS = ['Valoración', 'Escenarios', 'Supuestos', 'Estados financieros', 'Múltiplos históricos', 'Seguimiento', 'Fuentes'];
+const PESTANAS = ['Valoración', 'Escenarios', 'Supuestos', 'Estados financieros', 'Múltiplos históricos', 'Seguimiento', 'Fuentes', 'Resumen final'];
+const NOMBRE_MULT = { per: 'PER', ev_ebit: 'EV/EBIT', ev_fcf: 'EV/FCF' };
+const CLASE_TEXTO = {
+  banco: 'Banco o aseguradora: solo cuenta el PER (EV/EBIT y EV/FCF no sirven con su balance).',
+  utility: 'Utility regulada: PER 60 % y EV/EBIT 40 %; el EV/FCF no se usa porque la inversión en red hunde su caja, y su deuda alta es la normal del sector.',
+  'cíclica': 'Cíclica: el PER se aplica al BPA medio de varios años, no al de un año bueno o malo.',
+};
+
+// Resumen final: lo que hay que saber para decidir, en una pantalla, y por qué sale así.
+function ResumenFinal({ fila, escenario, precio, margenExigido, estadoPrecio }) {
+  const { v, moneda } = fila;
+  const hoy = hoyISO();
+  const f = filaValoracion(v, { precio, hoy, margenExigido, escenario });
+  const propio = escenario === 'ponderado' ? 'base' : escenario;
+  const bpaHoy = v.escenarios[propio]?.hoy?.bpa;
+  const perHoy = precio > 0 && bpaHoy > 0 ? precio / bpaHoy : null;
+  const dpa1 = f.dpa?.[0];
+  const rentDiv = precio > 0 && dpa1 != null ? dpa1 / precio : null;
+  const ultimo = v.cierres.length - 1;
+  const reglaMJ = v.reglas?.find((r) => /^Múltiplo justo/.test(r.texto))?.texto;
+  const porque = [];
+  if (precio > 0 && f.vi > 0) {
+    const dif = precio / f.vi - 1;
+    porque.push(`La cotización (${fmtCotizacion(precio, moneda)}) está un ${pct(Math.abs(dif))} ${dif > 0 ? 'por encima' : 'por debajo'} del valor intrínseco (${fmtCotizacion(f.vi, moneda)}): ${VEREDICTO[f.veredicto].toLowerCase()}${f.conTuMargen ? ', y cumple el margen que pides' : ''}.`);
+  } else porque.push('Sin cotización no hay margen ni CAGR: solo el valor intrínseco.');
+  porque.push(`El valor es la media ponderada de ${f.usados.map((k) => `${NOMBRE_MULT[k]} (${pct(v.pesos[k], 0)})`).join(', ') || '—'}${f.usados.length < 3 ? '; el resto no cuenta (marcado, negativo o a más del 40 % de la mediana)' : ''}.`);
+  porque.push(`PER justo del escenario ${veces(f.multiplo)} frente a una mediana de 5 años de ${veces(v.medianaPER5)}${perHoy ? ` y al PER de ${veces(perHoy)} que paga hoy el mercado` : ''}.`);
+  if (f.bpa?.[0] != null && f.bpa?.[ultimo] != null) porque.push(`BPA de ${fmtNumber(f.bpa[0], 2)} en ${v.cierres[0].slice(0, 4)} a ${fmtNumber(f.bpa[ultimo], 2)} en ${v.cierres[ultimo].slice(0, 4)}.`);
+  if (f.cagr != null) porque.push(`Comprando hoy, el valor de ${v.cierres[ultimo].slice(0, 4)} (${fmtCotizacion(f.po[ultimo], moneda)}) más los dividendos dan un ${pct(f.cagr)} al año (${pct(f.cagrSinDiv)} sin dividendos).`);
+  if (CLASE_TEXTO[v.clase]) porque.push(CLASE_TEXTO[v.clase]);
+  if (f.bajaConfianza) porque.push(`Baja confianza: ${f.bajaConfianza}`);
+  return (
+    <>
+      <div className="jjv-datos">
+        <div><span>Cotización</span><b>{fmtCotizacion(precio, moneda)}</b><span className="jjv-tenue">{estadoPrecio}</span></div>
+        <div><span>Valor intrínseco hoy ({NOMBRE_ESC[escenario].toLowerCase()})</span><b>{fmtCotizacion(f.vi, moneda)}</b></div>
+        <div><span>Margen de seguridad</span><b className={claseMargen(f.margen)}>{pct(f.margen)}</b></div>
+        <div><span>Precio máximo con tu margen ({pct(margenExigido, 0)})</span><b>{fmtCotizacion(f.precioMax, moneda)}</b></div>
+        <div><span>CAGR esperado</span><b className={claseCagr(f.cagr)}>{pct(f.cagr)}</b></div>
+        <div><span>Dividendo {v.cierres[0].slice(0, 4)}</span><b>{dpa1 != null ? `${fmtNumber(dpa1, 2)} ${moneda}${rentDiv != null ? ` · ${pct(rentDiv)}` : ''}` : '—'}</b></div>
+        <div><span>Veredicto</span><Veredicto f={f} /></div>
+      </div>
+      <ModeloAnual v={v} f={f} moneda={moneda} />
+      <div className="jjv-reglas">
+        <span>Por qué sale este resultado</span>
+        <ul>{porque.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        {reglaMJ && <p className="jjv-nota">{reglaMJ}</p>}
+      </div>
+    </>
+  );
+}
 
 function EstadosFinancieros({ v, moneda }) {
   const e = v.entradas;
@@ -201,7 +251,7 @@ function EstadosFinancieros({ v, moneda }) {
   );
 }
 
-function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar, actualizando }) {
+function Ficha({ fila, escenario, precio, margenExigido, estadoPrecio, onCerrar, onActualizar, actualizando }) {
   const { v, moneda } = fila;
   const [pestana, setPestana] = useState(PESTANAS[0]);
   const escs = useMemo(() => calcularEscenarios(v), [v]);
@@ -242,7 +292,7 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
                       <td className="num">{veces(e.mult[k])}</td>
                       <td className="num">{fmtCotizacion(e.valoresHoy[k], moneda)}</td>
                       <td className="num">{pct(v.pesos[k], 0)}</td>
-                      <td>{e.usados.includes(k) ? 'Sí' : v.usar?.[k] === false ? 'No (marcado)' : 'No (se aleja >40 %)'}</td>
+                      <td>{e.usados.includes(k) ? 'Sí' : e.valoresHoy[k] == null ? 'No (no se calcula)' : !(e.valoresHoy[k] > 0) ? 'No (negativo o cero)' : v.usar?.[k] === false ? 'No (marcado)' : 'No (se aleja >40 % o algún año negativo)'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -305,6 +355,10 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
           </>
         )}
 
+        {pestana === 'Resumen final' && (
+          <ResumenFinal fila={fila} escenario={escenario} precio={precio} margenExigido={margenExigido} estadoPrecio={estadoPrecio} />
+        )}
+
         {pestana === 'Fuentes' && (
           v.fuentes?.length ? (
             <ul className="jjv-fuentes">
@@ -320,7 +374,7 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
 }
 
 // ---------- Pantalla ----------
-export default function JJValoraciones({ owner, openLots, watchlist, prices, perfiles = {}, onRefrescarPrecios, onAnadirSeguimiento }) {
+export default function JJValoraciones({ owner, openLots, watchlist, prices, perfiles = {}, onRefrescarPrecios, onAnadirSeguimiento, ultimaActualizacion = null, fallaPrecios = null }) {
   const [valoraciones, setValoraciones] = useState(null);
   const [error, setError] = useState(null);
   const [escenario, setEscenario] = useState('base');
@@ -449,6 +503,20 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
     return { ...ext.u, v: ext.doc, q: null, precio: ext.precio, f, empresa: ext.u.symbol, externa: true };
   }, [ext, hoy, margenExigido, escenario]);
   const filaElegida = elegidaEnUniverso || (ext ? filaExterna : null);
+  // C7/C8: de cuándo es la cotización y si la última actualización falló (se queda el último precio)
+  const horaPrecios = ultimaActualizacion ? `${fmtHora(ultimaActualizacion)} del ${fmtDate(ultimaActualizacion)}` : null;
+  const sinActualizar = fallaPrecios?.todos ? universo.map((u) => u.symbol) : universo.map((u) => u.symbol).filter((s) => fallaPrecios?.simbolos?.includes(s));
+  const avisoPrecios = !fallaPrecios || !sinActualizar.length ? null
+    : fallaPrecios.todos
+      ? horaPrecios
+        ? `No se pudo actualizar la cotización: se muestra el último precio, de las ${horaPrecios}.`
+        : 'No se pudo descargar la cotización: sin precio no hay margen ni CAGR.'
+      : `Sin cotización nueva para ${sinActualizar.join(', ')}: se muestra la última que llegó${horaPrecios ? ` (antes de las ${fmtHora(ultimaActualizacion)})` : ''}.`;
+  const estadoPrecio = (x) =>
+    x.externa ? 'de la descarga de datos de la valoración'
+      : x.precio == null ? 'sin cotización'
+        : sinActualizar.includes(x.symbol) ? 'último precio que llegó: la actualización falló'
+          : `en vivo${horaPrecios ? ` · a las ${fmtHora(ultimaActualizacion)}` : ''}`;
   const filaAbierta = abierto && (filas.find((x) => x.symbol === abierto.symbol) || (filaExterna?.symbol === abierto.symbol ? filaExterna : null));
 
   const Botones = ({ x }) => (
@@ -468,6 +536,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
             {valoraciones && ` ${valoradas} de ${filas.length} valoradas.`}
             {progreso && ` Valorando ${progreso.hechas} de ${progreso.total}…`}
           </p>
+          <p className="page-sub jjv-hora">Cotizaciones {horaPrecios ? <>actualizadas a las <b>{horaPrecios}</b>.</> : fallaPrecios?.todos ? 'sin descargar.' : 'cargando…'}</p>
         </div>
       </div>
 
@@ -527,13 +596,14 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
       </div>
 
       {error && <div className="error-box">{error}</div>}
+      {avisoPrecios && <div className="jjv-aviso-auto jjv-baja" role="status">{avisoPrecios}</div>}
       {!valoraciones ? (
         <p className="page-sub">Cargando valoraciones…</p>
       ) : filas.length === 0 ? (
         <p className="page-sub">No hay acciones en Cartera ni en Seguimiento.</p>
       ) : (
         <>
-          <div className="table-wrap table-only-desktop">
+          <div className="table-wrap table-scroll table-only-desktop">
             <table className="jjv-tabla">
               <thead>
                 <tr>
@@ -641,6 +711,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
           escenario={escenario}
           precio={filaAbierta.precio}
           margenExigido={margenExigido}
+          estadoPrecio={estadoPrecio(filaAbierta)}
           onCerrar={() => setAbierto(null)}
           onActualizar={() => (filaAbierta.externa ? valorarExterna(ext.u) : valorar(filaAbierta))}
           actualizando={!!enCurso[filaAbierta.symbol]}

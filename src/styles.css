@@ -3057,6 +3057,8 @@ tr.ficha-row > td { padding: 0 !important; }
 .jjv-alto { background: var(--loss); }
 .jjv-52 { white-space: nowrap; font-size: 11.5px; }
 .jjv-fecha { white-space: nowrap; }
+/* C16: «automática · no revisada» en dos líneas, para que la tabla quepa a 1440 px con el menú lateral */
+.jjv-tabla .jjv-fecha .cell-sub { white-space: normal; max-width: 78px; }
 .jjv-tarjetas .jjv-52 br { display: none; }
 .jjv-fiab { font-size: 12px; white-space: nowrap; }
 .jjv-fiab-alta { color: var(--gain); }
@@ -3073,6 +3075,7 @@ tr.ficha-row > td { padding: 0 !important; }
 .jjv-datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 14px; }
 .jjv-datos span { display: block; font-size: 11.5px; color: var(--ink-faint); }
 .jjv-datos b { font-size: 15px; }
+.jjv-datos .jjv-veredicto { display: inline-block; }
 .jjv-nota { font-size: 13px; margin: 10px 0; }
 .jjv-fuentes { font-size: 13px; padding-left: 18px; }
 .jjv-fila-activa td { background: var(--prim-suave); }

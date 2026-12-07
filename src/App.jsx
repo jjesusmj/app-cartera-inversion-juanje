@@ -155,6 +155,7 @@ export default function App() {
   const [prices, setPrices] = useState({});
   const [perfiles, setPerfiles] = useState({});
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null);
+  const [fallaPrecios, setFallaPrecios] = useState(null); // null, { todos: true } o { simbolos: [...] }
   const [loading, setLoading] = useState(true);
   const [pricesLoading, setPricesLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -277,8 +278,11 @@ export default function App() {
       const validos = Object.fromEntries(Object.entries(data).filter(([, q]) => !q.error));
       setPrices((prev) => ({ ...prev, ...validos }));
       setUltimaActualizacion(new Date());
+      const conError = Object.keys(data).filter((s) => data[s]?.error);
+      setFallaPrecios(conError.length ? { simbolos: conError } : null);
       setError(null);
     } catch (e) {
+      setFallaPrecios({ todos: true });
       setError('No se pudieron actualizar las cotizaciones desde Yahoo Finance. Prueba otra vez en unos minutos.');
     } finally {
       setPricesLoading(false);
@@ -603,7 +607,7 @@ export default function App() {
               />
             )}
             {view === 'valoraciones' && (
-              <JJValoraciones owner={owner} openLots={openLots} watchlist={watchlist} prices={prices} perfiles={perfiles} onRefrescarPrecios={refreshPrices} onAnadirSeguimiento={ro((datos) => setPrefillSeguimiento(datos))} />
+              <JJValoraciones owner={owner} openLots={openLots} watchlist={watchlist} prices={prices} perfiles={perfiles} onRefrescarPrecios={refreshPrices} ultimaActualizacion={ultimaActualizacion} fallaPrecios={fallaPrecios} onAnadirSeguimiento={ro((datos) => setPrefillSeguimiento(datos))} />
             )}
             {view === 'tamano' && (
               <TamanoPosicion
