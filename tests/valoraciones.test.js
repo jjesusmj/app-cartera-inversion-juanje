@@ -29,6 +29,32 @@ test('META base: VI hoy ≈ 708,38 (V_PER 770,32; V_EBIT 665,03), EV/FCF no se u
   assert.deepEqual(r.usados, ['per', 'ev_ebit']);
 });
 
+test('MMM base: VI hoy ≈ 140,75; el EV/FCF de hoy se aleja >40 % y no cuenta', () => {
+  const r = valorar({
+    hoy: { bpa: 8.7994, ebit: 6167, fcf: 1894, deudaNeta: 9852, acciones: 522.6 },
+    mult: { per: 17.0, ev_ebit: 13.0, ev_fcf: 17.0 },
+    pesos: { per: 0.35, ev_ebit: 0.5, ev_fcf: 0.15 },
+  });
+  assert.ok(desvio(r.valoresHoy.per, 149.59) < 0.02);
+  assert.ok(desvio(r.valoresHoy.ev_ebit, 134.56) < 0.02);
+  assert.ok(desvio(r.valoresHoy.ev_fcf, 42.76) < 0.02);
+  assert.deepEqual(r.usados, ['per', 'ev_ebit']);
+  assert.ok(desvio(r.viHoy, 140.75) < 0.02, `VI ${r.viHoy}`);
+  // con P = 192,04: margen −36 %, sobrevalorada, precio máximo (25 %) 105,56
+  assert.ok(Math.abs(margen(192.04, r.viHoy) + 0.36) < 0.01);
+  assert.equal(veredicto(192.04, r.viHoy), 'SOB');
+  assert.ok(desvio(precioMaximo(r.viHoy), 105.56) < 0.02);
+});
+
+test('la regla del 40 % se aplica a hoy y a la suma de 5 años', () => {
+  const mult = { per: 10, ev_ebit: 10, ev_fcf: 10 };
+  const pesos = { per: 1, ev_ebit: 1, ev_fcf: 1 };
+  const p = (bpa, ebit, fcf) => ({ bpa, ebit, fcf, deudaNeta: 0, acciones: 1 });
+  // hoy el FCF está hundido (se excluye) aunque en los años se recupere
+  const r = valorar({ hoy: p(10, 10, 2), anios: [p(10, 10, 10), p(10, 10, 10)], mult, pesos });
+  assert.deepEqual(r.usados, ['per', 'ev_ebit']);
+});
+
 test('FCF* = media de 3 FCF + intereses tras impuestos − SBC', () => {
   assert.ok(cerca(fcfAjustado({ fcf: [90, 100, 110], interesesTrasImpuestos: 5, sbc: 15 }), 90));
 });
@@ -93,6 +119,13 @@ test('META CAGR con dividendos ≈ 20,82 % (±0,3 puntos)', () => {
   assert.ok(Math.abs(r * 100 - 20.82) <= 0.3, `CAGR ${(r * 100).toFixed(3)} %`);
 });
 
+test('MMM CAGR ≈ 3,589 % (±0,3 puntos)', () => {
+  const fechas = ['2026-12-04', '2026-12-31', '2027-12-31', '2028-12-31', '2029-12-31', '2030-12-31', '2031-12-31'];
+  const importes = [-192.04, 0, 3.1803, 3.2432, 3.3074, 3.3728, 215.3753];
+  const r = xirr(fechas.map((fecha, i) => ({ fecha, importe: importes[i] })));
+  assert.ok(Math.abs(r * 100 - 3.589) <= 0.3, `CAGR ${(r * 100).toFixed(3)} %`);
+});
+
 test('FICO CAGR ≈ 14,996 % (±0,3 puntos)', () => {
   const fechas = ['2026-11-27', '2027-09-30', '2028-09-30', '2029-09-30', '2030-09-30', '2031-09-30'];
   const importes = [-708.57, 0, 0, 0, 0, 1394.1763];
@@ -102,6 +135,9 @@ test('FICO CAGR ≈ 14,996 % (±0,3 puntos)', () => {
 
 test('flujos de META: dividendo 2,10 al 6 %, primero prorrateado al 25 %', () => {
   assert.equal(fraccionDividendoPendiente('2026-11-20', '2026-12-31'), 0.25);
+  // con calendario: solo cuentan las fechas ex posteriores a hoy
+  assert.equal(fraccionDividendoPendiente('2026-11-20', '2026-12-31', ['2026-03-15', '2026-06-15', '2026-09-15', '2026-12-15']), 0.25);
+  assert.equal(fraccionDividendoPendiente('2026-12-20', '2026-12-31', ['2026-03-15', '2026-06-15', '2026-09-15', '2026-12-15']), 0);
   const dpa = dividendos({ anunciado: 2.1, tope: 0.06, crecBPA: 0.129, bpa: Array(6).fill(40), fcfAccion: Array(6).fill(40) });
   const valorFinal = 1458.6869 - dpa[5];
   const f = flujosCAGR({ precio: 560.84, hoy: '2026-11-20', cierres: FECHAS_META.slice(1), dpa, valorFinal });
@@ -135,6 +171,9 @@ test('FICO múltiplo justo: base 24,0; optimista 38,0; pesimista 20,5; EV/EBIT 1
 });
 
 test('f_ROIC, topes de g y puntos, techo 28 y redondeo', () => {
+  assert.equal(factorROIC(5), 0);
+  assert.equal(factorROIC(8), 0);
+  assert.equal(factorROIC(9), 0.125);
   assert.equal(factorROIC(10), 0.25);
   assert.equal(factorROIC(20), 0.625);
   assert.equal(factorROIC(30), 1);
@@ -151,6 +190,7 @@ test('pesos por perfil', () => {
   assert.equal(pesosMultiplos({ conversionFCF: 0.9, deudaEbitda: 1 }).perfil, 'normal');
   assert.equal(pesosMultiplos({ conversionFCF: 0.6, deudaEbitda: 1 }).ev_fcf, 0.15);
   assert.equal(pesosMultiplos({ conversionFCF: 0.9, deudaEbitda: 2.5 }).per, 0.15);
+  assert.deepEqual(pesosMultiplos({ conversionFCF: 0.6, deudaEbitda: 2.5 }), { perfil: 'caja hundida y deuda', per: 0.15, ev_ebit: 0.7, ev_fcf: 0.15 });
 });
 
 // ---------- Fiabilidad ----------
@@ -159,13 +199,18 @@ test('nota de fiabilidad y factor de recorte', () => {
   const r = notaFiabilidad({
     trimestres: [{ ventasReal: 105, ventasEst: 100 }, { ventasReal: 100, ventasEst: 100 }, { ventasReal: 98, ventasEst: 100 }, { ventasReal: 110, ventasEst: 100 }],
     sorpresasBPA: [3, 5, -1, 2],
-    ejercicios: [{ ventasReal: 101, ventasEst: 100 }, { ventasReal: 99, ventasEst: 100 }],
+    ejercicios: [{ ventasReal: 100, ventasEst: 100 }, { ventasReal: 98, ventasEst: 100 }],
   });
-  // acierto 75; sorpresa mediana 2,5 → 100; desvío 1 % → 80
-  assert.ok(cerca(r.nota, 0.5 * 75 + 0.25 * 100 + 0.25 * 80, 1e-6));
-  assert.equal(puntosSorpresa(-2.5), 50);
-  assert.equal(puntosSorpresa(-8), 0);
-  assert.equal(puntosDesvio(6), 0);
+  // acierto 75; sorpresa mediana 2,5 % → 50 + 50 × 2,5 / 7,5; desvío medio −1 % → 80
+  assert.ok(cerca(r.nota, 0.5 * 75 + 0.25 * (50 + 50 / 3) + 0.25 * 80, 1e-6));
+  assert.equal(puntosSorpresa(0), 50);
+  assert.equal(puntosSorpresa(7.5), 100);
+  assert.equal(puntosSorpresa(8.4), 100); // META
+  assert.ok(Math.abs(puntosSorpresa(4.1) - 77.3) < 0.1); // FICO
+  assert.equal(puntosSorpresa(-7.5), 0);
+  assert.equal(puntosDesvio(3), 100);
+  assert.equal(puntosDesvio(-2.5), 50);
+  assert.equal(puntosDesvio(-6), 0);
   assert.deepEqual(factorFiabilidad(90), { nivel: 'alta', factor: 1, exigente: false });
   assert.ok(cerca(factorFiabilidad(55).factor, 0.95));
   assert.ok(cerca(factorFiabilidad(30).factor, 0.88));

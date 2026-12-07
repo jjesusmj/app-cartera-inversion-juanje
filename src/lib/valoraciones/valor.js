@@ -42,6 +42,9 @@ function mediana(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+// Regla 7 (decidida el 7 dic 2026): la mediana es la de los tres múltiplos
+// calculables, también el marcado «no usar»; así un múltiplo raro que se
+// excluye a mano no desplaza la referencia de los demás.
 // Qué múltiplos cuentan. objetivos = { per: [..], ev_ebit: [..], ev_fcf: [..] }
 // (valores por acción de cada año proyectado; se suman). usar = { per: false, ... }
 // marca los que el analista excluye a mano.
@@ -74,14 +77,24 @@ export function mediaPonderada(valores, pesos, usados) {
 
 // Valoración completa de un escenario.
 // hoy: punto TTM; anios: puntos proyectados al cierre de cada ejercicio
-// (cifras proyectadas y deuda neta proyectada). Si no hay años, la regla del
-// 40 % se aplica sobre los valores de hoy.
+// (cifras proyectadas y deuda neta proyectada). La regla del 40 % se aplica al
+// valor de hoy y, si hay años, también a la suma de los 5 años: un múltiplo
+// cuenta solo si pasa las dos (así lo hace la referencia con MMM, cuyo EV/FCF
+// de hoy se aleja más del 40 %).
 export function valorar({ hoy, anios = [], mult, pesos, usar = {} }) {
   const vHoy = valoresPorMultiplo(hoy, mult);
   const vAnios = anios.map((a) => valoresPorMultiplo(a, mult));
-  const objetivos = {};
-  for (const k of MULTIPLOS) objetivos[k] = anios.length ? vAnios.map((v) => v[k]) : [vHoy[k]];
-  const usados = multiplosUsados(objetivos, usar);
+  const deHoy = {};
+  const suma5 = {};
+  for (const k of MULTIPLOS) {
+    deHoy[k] = [vHoy[k]];
+    suma5[k] = vAnios.map((v) => v[k]);
+  }
+  let usados = multiplosUsados(deHoy, usar);
+  if (anios.length) {
+    const porAnios = multiplosUsados(suma5, usar);
+    usados = usados.filter((k) => porAnios.includes(k));
+  }
   return {
     viHoy: mediaPonderada(vHoy, pesos, usados),
     valoresHoy: vHoy,

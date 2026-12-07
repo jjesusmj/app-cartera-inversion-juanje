@@ -12,32 +12,32 @@ Rama `jj-valoraciones` (sin unir a `main`). Especificación y criterios C1-C19: 
   - `multiploJusto.js`: PER tabla, f_ROIC, puntos (tope +3), base/optimista/pesimista, EV/EBIT, redondeo a 0,5; pesos por perfil.
   - `fiabilidad.js`: nota 0-100 y factor de recorte.
   - `dividendo.js`: dividendo estimado con topes.
-- `tests/valoraciones.test.js` (17 pruebas, en `npm test`). Resultados frente a la referencia:
+- `tests/valoraciones.test.js` (20 pruebas, en `npm test`). Resultados frente a la referencia:
   - META VI hoy 708,38 (esperado 708,38); V_PER 770,32; V_EBIT 665,03.
   - META CAGR 20,822 % (esperado 20,82 %). FICO CAGR 14,996 % (esperado 14,996 %).
   - Múltiplo justo META 23,5 / pesimista 20,0 / EV/EBIT 19,5; FICO 24,0 / 38,0 / 20,5 / 19,0. Todo cuadra.
 
-### Decisiones pendientes de Juanje (supuestos míos, documentados en el código)
-1. **Escala de la sorpresa del BPA** (la referencia no la publica): sorpresa mediana ≥ 0 → 100 puntos; negativa → 100 + 20 × s (−2,5 % = 50; −5 % = 0).
-2. **Escala del desvío de ventas en años cerrados** (tampoco publicada): 100 − 20 × desvío medio en % (2,5 % = 50; 5 % = 0).
-3. **Recortes de fiabilidad**: se suman (nivel medio + consenso exigente = −10 %), no se multiplican.
-4. **Prorrateo del primer dividendo**: por trimestres que quedan hasta el cierre (META: 1 de 4 = 25 %).
-5. **Perfil de pesos** si se dan caja hundida y deuda >2× EBITDA a la vez: manda caja hundida.
-6. **f_ROIC con ROIC < 10 %**: se queda en 0,25.
-7. **Regla del 40 %**: la mediana usa los tres múltiplos calculables, también los marcados «no usar».
+### Reglas decididas el 7 dic 2026 (Juanje pidió decidirlas como un analista profesional)
+1. **Sorpresa del BPA:** 50 + 50 × s / 7,5, entre 0 y 100. En el S&P 500 la sorpresa media de 5 años es +7,5 % (FactSet). Cumplir justo vale 50.
+2. **Desvío de ventas en años cerrados (con signo):** si es ≥ 0, 100; si es negativo, 100 + 20 × d (−5 % da 0).
+3. **Recortes de fiabilidad:** se suman (medio + exigente = −10 %).
+4. **Primer dividendo:** solo cuentan los de fecha ex posterior a hoy. Sin calendario, por trimestres que faltan hasta el cierre.
+5. **Caja hundida y deuda > 2× EBITDA a la vez:** PER 15 / EV/EBIT 70 / EV/FCF 15.
+6. **f_ROIC:** 0 hasta el 8 %; recta hasta 0,25 al 10 %; recta hasta 1 al 30 %.
+7. **Regla del 40 %:** mediana de los tres, también el marcado «no usar». Se aplica al valor de hoy y a la suma de 5 años.
+- Caso MMM añadido: VI hoy 140,75 (esperado 140,75), CAGR 3,589 % (esperado 3,589 %).
 
 ### Pendiente
 - Fase 3: menú Valoraciones con tabla, escenarios, margen editable, resumen y ficha.
 - Fase 4: buscador doble (tu universo + todo el mercado) y valoración rápida.
 - Fase 5: datos reales gratis (Yahoo / SEC EDGAR) para la cartera y el seguimiento.
-- C1 pide también MMM: no hay datos de entrada de MMM en el encargo; falta añadir su caso.
 - Sin hacer: modelo de tres estados, BPA normalizado de cíclicas, «si un año está hundido usar el siguiente».
 
 ### Fallos conocidos
 - Ninguno. El veredicto usa una tolerancia de 1e-9 para que un margen del 10 % exacto cuente como INF.
 
 ### Siguiente paso
-- Juanje revisa las 7 decisiones pendientes y pasa los datos de entrada de MMM. Después, fase 3.
+- Fase 3 en marcha en la misma rama.
 
 ## Estado actual — 29 nov 2026
 - `main` en `8f1b646` (25 nov). Mac, GitHub y Vercel tienen la misma versión.

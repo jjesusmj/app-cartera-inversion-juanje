@@ -30,10 +30,14 @@ export function xirr(flujos, { min = -0.99, max = 5, tolerancia = 1e-10 } = {}) 
   return (a + b) / 2;
 }
 
-// Parte del dividendo del ejercicio en curso que aún se cobra. Supuesto: se
-// paga por trimestres; cuenta los trimestres que quedan hasta el cierre
-// (en META, del 20 nov al 31 dic queda 1 de 4 → 25 %).
-export function fraccionDividendoPendiente(hoy, cierre) {
+// Parte del dividendo del ejercicio en curso que aún se cobra.
+// Regla 4 (decidida el 7 dic 2026): solo cuentan los dividendos con fecha ex
+// posterior a hoy. fechasEx = fechas ex de los pagos del ejercicio en curso.
+// Sin calendario, se supone pago trimestral y cuentan los trimestres que quedan
+// hasta el cierre (META, del 20 nov al 31 dic: 1 de 4 → 25 %).
+export function fraccionDividendoPendiente(hoy, cierre, fechasEx) {
+  if (fechasEx && fechasEx.length)
+    return fechasEx.filter((f) => aFecha(f) > aFecha(hoy)).length / fechasEx.length;
   const dias = (aFecha(cierre) - aFecha(hoy)) / DIA;
   if (dias <= 0) return 0;
   return Math.min(4, Math.ceil(dias / (365 / 4))) / 4;
@@ -42,11 +46,11 @@ export function fraccionDividendoPendiente(hoy, cierre) {
 // Construye los flujos. cierres y dpa: un valor por ejercicio (el primero es
 // el ejercicio en curso). valorFinal: valor intrínseco al último cierre.
 // conDividendos = false da la versión sin dividendos.
-export function flujosCAGR({ precio, hoy, cierres, dpa, valorFinal, conDividendos = true }) {
+export function flujosCAGR({ precio, hoy, cierres, dpa, valorFinal, fechasEx, conDividendos = true }) {
   const flujos = [{ fecha: hoy, importe: -precio }];
   cierres.forEach((cierre, i) => {
     let div = conDividendos ? dpa[i] || 0 : 0;
-    if (i === 0) div *= fraccionDividendoPendiente(hoy, cierre);
+    if (i === 0) div *= fraccionDividendoPendiente(hoy, cierre, fechasEx);
     const ultimo = i === cierres.length - 1;
     flujos.push({ fecha: cierre, importe: div + (ultimo ? valorFinal : 0) });
   });
