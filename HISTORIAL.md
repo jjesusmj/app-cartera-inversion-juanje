@@ -2,6 +2,17 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — EBITA y crecimiento por ejercicios (reglas versión 5) — 7 dic 2026
+- **Regla 16:** el EV/EBIT usa el EBITA, es decir, el EBIT sin extraordinarios más la amortización de intangibles de compras. Se aplica al EBIT de hoy, al margen de proyección y al ROIC.
+- **Regla 17:** el crecimiento g del múltiplo justo (y el del consenso en la fiabilidad) va desde el BPA del último ejercicio cerrado, en la base del consenso, hasta el año 5. Los 12 meses solo cuentan para el valor de hoy.
+- Pruebas: 238, todas pasan; build correcto.
+- Antes del BPA ajustado → v4 → v5 (valor · margen · CAGR):
+  - AMD: 71,09 · −535 % · 32,2 % → 53,07 · −750 % · 33,7 % → igual. Solo cuenta el EV/FCF por la regla del 40 %.
+  - AVGO: 160,05 · −98 % · 48,9 % → 121,56 · −161 % · 53,1 % → 156,00 · −103 % · 41,5 %.
+  - JNJ: 187,31 · −43 % · 7,1 % → 165,13 · −62 % · 3,1 % → 179,74 · −49 % · 5,0 %.
+  - PEP: 80,14 · −72 % · −5,1 % → 56,05 · −147 % · −11,6 % → 77,79 · −78 % · −6,2 %.
+- Valoradas: 33 de 38.
+
 ## JJ Valoraciones — BPA en la base del consenso (reglas versión 4) — 7 dic 2026
 
 ### Hecho

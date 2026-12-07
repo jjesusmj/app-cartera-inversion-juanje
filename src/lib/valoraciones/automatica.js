@@ -50,6 +50,12 @@
 //     (como la referencia: crecimiento del consenso sobre el BPA real). Si difieren más
 //     del 50 % el dato del consenso no es creíble (otro ejercicio, otra clase de acción):
 //     se avisa y se queda el BPA propio.
+// 16. EBITA (decidido el 7 dic 2026): el EV/EBIT usa el EBIT sin extraordinarios más la
+//     amortización de intangibles de compras, en la misma base que el BPA ajustado. Vale
+//     para el EBIT de hoy, el margen con que se proyecta y el ROIC.
+// 17. El crecimiento g del múltiplo justo se mide desde el último ejercicio cerrado (BPA
+//     real en la base del consenso) hasta el año 5, porque el consenso va por ejercicios;
+//     los 12 meses solo sirven para el valor de hoy.
 // 14. Deuda (en la ruta): con normas de EE. UU., deuda financiera sin arrendamientos
 //     (su alquiler ya resta en el EBITDA); con NIIF, deuda total con arrendamientos.
 
@@ -58,7 +64,7 @@ import { multiploJusto, pesosMultiplos, crecimientoBPA } from './multiploJusto.j
 import { puntosSorpresa, factorFiabilidad } from './fiabilidad.js';
 import { dividendos } from './dividendo.js';
 
-export const REGLAS_VERSION = 4;
+export const REGLAS_VERSION = 5;
 const M = 1e6;
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const media = (xs) => {
@@ -73,6 +79,8 @@ const mediana = (xs) => {
 };
 const masAnios = (fecha, n) => `${Number(fecha.slice(0, 4)) + n}${fecha.slice(4)}`;
 const r1 = (x) => Math.round(x * 10) / 10;
+const r2 = (x) => Number(x.toFixed(2));
+const r3 = (x) => Number(x.toFixed(3));
 
 export function esBancoOAseguradora(d) {
   return /bank|banco|insurance|seguro|reinsurance/i.test(`${d.industria || ''}`);
@@ -165,7 +173,9 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   const precio = d.precio;
 
   // --- Medias de los 3 últimos ejercicios (regla 3) ---
-  const margenEbit = media(ult3.map((a) => (esNum(a.ebitSin) ? a.ebitSin / a.ventas : null)));
+  // EBITA (regla 16): EBIT sin extraordinarios + amortización de intangibles de compras
+  const ebita = (ebitSin, amort) => (esNum(ebitSin) ? ebitSin + (esNum(amort) && amort > 0 ? amort : 0) : null);
+  const margenEbit = media(ult3.map((a) => (esNum(a.ebitSin) ? ebita(a.ebitSin, a.amortIntangibles) / a.ventas : null)));
   const conversion = media(ult3.map((a) => (esNum(a.fcf) && a.beneficioSin > 0 ? a.fcf / a.beneficioSin : null)));
   const tasaIntereses = media(ult3.map((a) => (esNum(a.intereses) ? a.intereses / a.ventas : 0)));
   const tasaSbc = media(ult3.map((a) => (esNum(a.sbc) ? a.sbc / a.ventas : 0)));
@@ -173,7 +183,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   const acc = ult3.map((a) => a.acciones);
   const varAcciones = esNum(acc[0]) && esNum(acc[2]) && acc[0] > 0 ? Math.pow(acc[2] / acc[0], 1 / 2) - 1 : 0;
   regla(
-    `Medias de 3 ejercicios: margen EBIT ${r1((margenEbit ?? 0) * 100)} %, conversión en FCF ${conversion != null ? r1(conversion * 100) + ' %' : '—'}, ` +
+    `Medias de 3 ejercicios: margen EBITA ${r1((margenEbit ?? 0) * 100)} %, conversión en FCF ${conversion != null ? r1(conversion * 100) + ' %' : '—'}, ` +
       `impuestos ${r1(impuestos * 100)} %, acciones ${varAcciones >= 0 ? '+' : ''}${r1(varAcciones * 100)} % al año.`,
     `Yahoo Finance, ejercicios ${ult3.map((a) => a.fin.slice(0, 4)).join(', ')}`
   );
@@ -190,7 +200,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   let bpaHoy = ajustado(d.ttm.beneficioSin, amortHoy, d.ttm.impuestos) / d.acciones;
   if (esNum(amortHoy) && amortHoy > 0) {
     regla(
-      `BPA ajustado como el del consenso: beneficio sin extraordinarios + amortización de intangibles de compras (${r1(amortHoy / M)} M) × (1 − impuestos). BPA de 12 meses ${r1(bpaHoy * 100) / 100}.`,
+      `BPA ajustado como el del consenso: beneficio sin extraordinarios + amortización de intangibles de compras (${r1(amortHoy / M)} M) × (1 − impuestos). BPA de 12 meses ${r2(bpaHoy)}.`,
       'Yahoo Finance'
     );
   }
@@ -215,19 +225,21 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   if (esNum(bpaRealCons) && bpaRealCons > 0 && bpaUltimo > 0) {
     const dif = bpaUltimo / bpaRealCons - 1;
     if (Math.abs(dif) > 0.5 || bpaUltimo / bpaRealCons > 1.5) {
-      avisos.push(`El BPA real del consenso del último ejercicio (${r1(bpaRealCons * 100) / 100}) se aleja más del 50 % del calculado (${r1(bpaUltimo * 100) / 100}): no es creíble y se usa el calculado.`);
+      avisos.push(`El BPA real del consenso del último ejercicio (${r2(bpaRealCons)}) se aleja más del 50 % del calculado (${r2(bpaUltimo)}): no es creíble y se usa el calculado.`);
       regla(`BPA real del consenso descartado (diferencia ${r1(dif * 100)} %, más del 50 %): se usa el BPA calculado.`, 'Yahoo Finance, consenso y cuentas anuales');
     } else if (Math.abs(dif) > 0.05) {
       const k = bpaRealCons / bpaUltimo;
       bpaHoy *= k;
       bpaHist = bpaHist.map((b) => (esNum(b) ? b * k : b));
-      avisos.push(`El BPA del último ejercicio calculado aquí (${r1(bpaUltimo * 100) / 100}) difiere un ${r1(dif * 100)} % del real del consenso (${r1(bpaRealCons * 100) / 100}): manda el del consenso.`);
-      regla(`BPA en otra base que el consenso (diferencia ${r1(dif * 100)} % > 5 %): el BPA de hoy y el histórico se pasan a la base del consenso (× ${r1(k * 1000) / 1000}); BPA de 12 meses ${r1(bpaHoy * 100) / 100}. El crecimiento del consenso se aplica sobre su BPA real.`, 'Yahoo Finance, consenso y cuentas anuales');
+      avisos.push(`El BPA del último ejercicio calculado aquí (${r2(bpaUltimo)}) difiere un ${r1(dif * 100)} % del real del consenso (${r2(bpaRealCons)}): manda el del consenso.`);
+      regla(`BPA en otra base que el consenso (diferencia ${r1(dif * 100)} % > 5 %): el BPA de hoy y el histórico se pasan a la base del consenso (× ${r3(k)}); BPA de 12 meses ${r2(bpaHoy)}. El crecimiento del consenso se aplica sobre su BPA real.`, 'Yahoo Finance, consenso y cuentas anuales');
     } else {
-      regla(`BPA del último ejercicio en la misma base que el consenso (${r1(bpaUltimo * 100) / 100} frente a ${r1(bpaRealCons * 100) / 100}, diferencia ${r1(dif * 100)} %).`, 'Yahoo Finance, consenso y cuentas anuales');
+      regla(`BPA del último ejercicio en la misma base que el consenso (${r2(bpaUltimo)} frente a ${r2(bpaRealCons)}, diferencia ${r1(dif * 100)} %).`, 'Yahoo Finance, consenso y cuentas anuales');
     }
   }
-  const crecConsenso = bpaHoy > 0 && cons1.bpa > 0 ? Math.pow(cons1.bpa / bpaHoy, 1 / 2) - 1 : null;
+  // Regla 17: el crecimiento se mide desde el último ejercicio cerrado (en la base del consenso)
+  const bpaFY = bpaHist[bpaHist.length - 1];
+  const crecConsenso = bpaFY > 0 && cons1.bpa > 0 ? Math.pow(cons1.bpa / bpaFY, 1 / 2) - 1 : null;
   const fiab = nota != null
     ? factorFiabilidad(nota, { crecConsenso: crecConsenso != null ? crecConsenso * 100 : undefined, crecHistorico: crecHist != null ? crecHist * 100 : undefined })
     : (() => {
@@ -337,7 +349,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   );
   const hoyPunto = {
     bpa: ciclica && esNum(bpaMedio5) ? bpaMedio5 : bpaHoy,
-    ebit: esNum(ttm.ebitSin) ? ttm.ebitSin / M : null,
+    ebit: esNum(ttm.ebitSin) ? ebita(ttm.ebitSin, amortHoy) / M : null,
     fcf: fcfHoy,
     deudaNeta: deudaNeta0,
     acciones: acciones0,
@@ -347,13 +359,18 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   // --- Múltiplo justo (regla 7) ---
   const base = proyectar(1);
   const bpaFinal = base.anios[4].bpa;
-  const g = bpaHoy > 0 && bpaFinal > 0 ? crecimientoBPA(bpaHoy, bpaFinal, 5) : gObjetivo * 100;
+  const aniosG = Math.round((Date.parse(cierres[4]) - Date.parse(anios[anios.length - 1].fin)) / (365.25 * 864e5));
+  const g = bpaFY > 0 && bpaFinal > 0 && aniosG > 0 ? crecimientoBPA(bpaFY, bpaFinal, aniosG) : gObjetivo * 100;
+  regla(
+    `Crecimiento del múltiplo justo: del BPA del ejercicio ${anios[anios.length - 1].fin.slice(0, 4)} (${esNum(bpaFY) ? r2(bpaFY) : '—'}) al del año ${cierres[4].slice(0, 4)} (${r2(bpaFinal)}), ${aniosG} años.`,
+    'Consenso de Yahoo Finance y cuentas anuales'
+  );
   const ua = anios[anios.length - 1];
   const conIntangibles = esNum(ua.intangibles);
   const quitar = conIntangibles ? ua.intangibles : esNum(ua.fondoComercio) ? ua.fondoComercio : 0;
   const capitalSinFC = esNum(ua.capitalInvertido) ? ua.capitalInvertido - quitar : null;
-  const ebita = esNum(ua.ebitSin) ? ua.ebitSin + (conIntangibles && esNum(ua.amortIntangibles) ? ua.amortIntangibles : 0) : null;
-  const roic = ebita == null || capitalSinFC == null ? null : capitalSinFC > 0 ? (ebita * (1 - impuestos)) / capitalSinFC * 100 : ebita > 0 ? 100 : null;
+  const ebitaUa = esNum(ua.ebitSin) ? ua.ebitSin + (conIntangibles && esNum(ua.amortIntangibles) ? ua.amortIntangibles : 0) : null;
+  const roic = ebitaUa == null || capitalSinFC == null ? null : capitalSinFC > 0 ? (ebitaUa * (1 - impuestos)) / capitalSinFC * 100 : ebitaUa > 0 ? 100 : null;
   const ebitda = ttm.ebitda ?? ua.ebitda;
   const deudaEbitda = esNum(ebitda) && ebitda > 0 ? d.balance.deudaNeta / ebitda : null;
   const primero = anios[0];

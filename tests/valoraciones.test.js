@@ -499,3 +499,22 @@ test('BPA ajustado: contraste con el BPA real del consenso del último ejercicio
   assert.ok(cerca(rara.valoracion.escenarios.base.hoy.bpa, 2.1, 1e-9));
   assert.ok(rara.valoracion.avisos.some((t) => /no es creíble/.test(t)));
 });
+
+test('EBITA: el EV/EBIT usa el EBIT más la amortización de intangibles de compras', () => {
+  const anios = DATOS.anios.map((a) => ({ ...a, amortIntangibles: 20 * MM }));
+  const r = valoracionAutomatica({ ...DATOS, anios, ttm: { ...DATOS.ttm, amortIntangibles: 10 * MM } }, { medianaPER5: 20, hoy: '2026-12-07' });
+  const b = r.valoracion.escenarios.base;
+  assert.equal(b.hoy.ebit, 290); // 280 + 10
+  // Margen EBITA de 3 ejercicios: 20 % + 20 M sobre ventas de 1.100, 1.210 y 1.331
+  const margen = (0.2 + 20 / 1100 + 0.2 + 20 / 1210 + 0.2 + 20 / 1331) / 3;
+  assert.ok(cerca(b.anios[0].ebit / (1460 * r.valoracion.fiabilidad.factor), margen, 1e-9));
+});
+
+test('g del múltiplo justo: desde el último ejercicio cerrado hasta el año 5', () => {
+  const r = valoracionAutomatica(DATOS, { medianaPER5: 20, hoy: '2026-12-07' });
+  const regla = r.valoracion.reglas.find((x) => /^Crecimiento del múltiplo justo/.test(x.texto));
+  assert.match(regla.texto, /ejercicio 2025 \(2\) al del año 2030 .* 5 años/);
+  const bpa5 = r.valoracion.escenarios.base.anios[4].bpa;
+  const g = (Math.pow(bpa5 / 1.9965, 1 / 5) - 1) * 100;
+  assert.ok(Math.abs(r.valoracion.multiploJusto.pasos.g - Math.round(g * 10) / 10) <= 0.1);
+});
