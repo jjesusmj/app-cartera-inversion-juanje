@@ -3032,8 +3032,8 @@ tr.ficha-row > td { padding: 0 !important; }
 .jjv-margen input { width: 56px; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); text-align: right; font-family: inherit; }
 
 .jjv-tabla { font-size: 12px; }
-.jjv-tabla th { padding: 8px 5px; white-space: nowrap; font-size: 10.5px; }
-.jjv-tabla td { padding: 8px 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.jjv-tabla th { padding: 8px 3px; white-space: nowrap; font-size: 10.5px; }
+.jjv-tabla td { padding: 8px 3px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 .jjv-tabla .num { text-align: right; white-space: nowrap; }
 .jjv-ordenable { cursor: pointer; user-select: none; }
 .jjv-ordenable:hover { color: var(--ink); }
@@ -3049,12 +3049,29 @@ tr.ficha-row > td { padding: 0 !important; }
 .jjv-v-JUS { background: var(--t-gris); }
 .jjv-v-SOB { background: var(--t-rojo-f); }
 
-.jjv-barra { position: relative; height: 10px; min-width: 72px; background: var(--bg-inset); border-radius: 5px; margin: 6px 0; }
-.jjv-barra-zona { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gain-bg); border-right: 2px solid var(--gain); border-radius: 5px 0 0 5px; }
-.jjv-barra-vi { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); transform: translateX(-1px); }
-.jjv-barra-precio { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-6px, -50%); border: 2px solid var(--bg); }
-.jjv-bajo { background: var(--gain); }
-.jjv-alto { background: var(--loss); }
+.jjv-barra { min-width: 96px; margin: 6px 0; }
+.jjv-barra-pista { position: relative; height: 10px; border-radius: 5px; background: var(--bg-inset); }
+.jjv-barra-zona { position: absolute; top: 0; bottom: 0; }
+.jjv-barra-zona:first-child { border-radius: 5px 0 0 5px; }
+.jjv-barra-zona.jjv-z4 { border-radius: 0 5px 5px 0; }
+.jjv-z1 { background: #1f8a45; }
+.jjv-z2 { background: #9fd18e; }
+.jjv-z3 { background: #f2d264; }
+.jjv-z4 { background: #e57373; }
+.jjv-barra-vi { position: absolute; top: -5px; bottom: -5px; width: 2px; background: #111; transform: translateX(-1px); }
+.jjv-barra-precio { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-7px, -50%); background: #111; border: 2px solid #fff; box-shadow: 0 0 0 2px #111; }
+.jjv-barra-grande { margin: 18px 8px 8px; }
+.jjv-barra-grande .jjv-barra-pista { height: 16px; border-radius: 8px; }
+.jjv-barra-grande .jjv-barra-vi { top: -10px; bottom: -10px; }
+.jjv-barra-grande .jjv-barra-precio { width: 22px; height: 22px; transform: translate(-11px, -50%); border-width: 3px; }
+.jjv-barra-etiquetas { position: relative; height: 40px; margin-top: 12px; font-size: 12px; color: var(--ink-dim); }
+.jjv-barra-etiquetas span { position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+.jjv-barra-etiquetas b { display: block; color: var(--ink); font-size: 13px; }
+/* En pantallas estrechas las dos etiquetas se pisan: la del precio máximo baja una línea */
+@media (max-width: 720px) {
+  .jjv-barra-etiquetas.jjv-cerca { height: 78px; }
+  .jjv-barra-etiquetas.jjv-cerca .jjv-et-max { top: 38px; }
+}
 .jjv-52 { white-space: nowrap; font-size: 11.5px; }
 .jjv-fecha { white-space: nowrap; }
 /* C16: «automática · no revisada» en dos líneas, para que la tabla quepa a 1440 px con el menú lateral */
@@ -3099,7 +3116,38 @@ tr.ficha-row > td { padding: 0 !important; }
   .jjv-datos { grid-template-columns: 1fr; }
 }
 
-.jjv-ficha { width: 880px; }
+.jjv-ficha { width: 1040px; }
+
+/* Resumen y Resumen final: tarjetas, banda del veredicto y bloques con borde */
+.jjv-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.jjv-modal:not(.jjv-ficha) .jjv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.jjv-kpi { border: 1.5px solid var(--ink); border-radius: 10px; background: var(--bg); padding: 10px 12px; text-align: center; min-width: 0; }
+.jjv-kpi span { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-dim); }
+.jjv-kpi b { display: block; font-size: 24px; margin: 4px 0 2px; }
+.jjv-kpi small { display: block; font-size: 12px; color: var(--ink-dim); }
+.jjv-banda { border: 1.5px solid; border-radius: 10px; padding: 10px 14px; text-align: center; font-size: 14px; margin-bottom: 12px; }
+.jjv-banda b { letter-spacing: 0.02em; }
+.jjv-banda-INF { background: var(--gain-bg); border-color: var(--gain); color: var(--gain); }
+.jjv-banda-JUS { background: var(--warn-bg); border-color: var(--warn-borde); color: var(--warn); }
+.jjv-banda-SOB { background: var(--loss-bg); border-color: var(--loss); color: var(--loss); }
+.jjv-bloque { border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
+.jjv-bloque h4 { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); }
+.jjv-anios th[scope="row"] { position: sticky; left: 0; background: var(--bg); text-align: left; white-space: nowrap; font-weight: 600; z-index: 1; }
+.jjv-anios thead th { white-space: nowrap; }
+.jjv-anios thead th:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; }
+.jjv-en-curso { background: var(--warn-bg-solido); color: var(--warn); }
+.jjv-porque { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.jjv-porque li { margin-bottom: 4px; }
+.jjv-porque ol { margin: 4px 0 0; padding-left: 18px; }
+.jjv-origen { margin-left: 10px; font-size: 12px; vertical-align: middle; }
+.jjv-enlace { margin-right: auto; }
+.jjv-tabla .jjv-barra { width: 120px; }
+@media (max-width: 720px) {
+  .jjv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jjv-kpi b { font-size: 20px; }
+  .jjv-barra-etiquetas { font-size: 11px; }
+  .jjv-anios th[scope="row"], .jjv-anios thead th:first-child { white-space: normal; min-width: 92px; max-width: 108px; font-size: 11px; line-height: 1.25; }
+}
 .jjv-pestanas { flex-wrap: wrap; }
 .jjv-aviso-auto { font-size: 12.5px; color: var(--warn); background: var(--warn-bg); padding: 8px 10px; border-radius: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .jjv-baja { color: var(--warn); font-weight: 600; }

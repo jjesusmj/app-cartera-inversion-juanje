@@ -2,6 +2,29 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — barra precio/valor, «Resumen final» y origen del método — 7 dic 2026
+
+### Hecho
+- **Barra «precio / valor»**, en la tabla (120 px), en la tarjeta del iPhone y grande en el Resumen y en el Resumen final.
+  - Escala fija de 0,5 a 1,5 veces el valor intrínseco, medida sobre la referencia.
+  - Cuatro tramos: verde oscuro hasta tu precio máximo; verde claro hasta VI × 0,9; amarillo hasta VI × 1,1; rojo después.
+  - Raya negra en el valor y punto negro con anillo blanco en la cotización.
+  - Si la cotización se sale de la escala, el punto se queda en el borde y lo dicen el texto emergente y una nota bajo la barra grande.
+- **«Resumen final»:**
+  - Cuatro tarjetas: cotización con «en vivo», «mercado cerrado» o «sin conexión»; valor y precio máximo; margen frente al que pides; CAGR hasta el último cierre, con años, tramo del semáforo y puntos por dividendos.
+  - Banda del veredicto.
+  - «¿Cómo de barata está hoy?» con la barra grande.
+  - Tabla horizontal por ejercicio fiscal real, con el ejercicio en curso resaltado y la primera columna fija en el iPhone.
+  - «Por qué sale este resultado», con el múltiplo justo paso a paso.
+- La ventana **Resumen** usa las mismas tarjetas, la banda y la barra grande.
+- **«Origen del método»:** botón «i Origen» junto al título y enlace al pie de la ficha.
+  - Resumen con palabras propias del artículo de Ale Inversor (6 dic 2026) y en qué se diferencia JJ Valoraciones.
+  - Enlaces al artículo y a la herramienta.
+  - No se copia el texto ni las imágenes del artículo: son de su autor y el repositorio es público.
+- Ficha más ancha (1040 px). La tabla sigue cabiendo a 1440 px con el menú lateral: celdas con 3 px de margen lateral.
+- Probado en local con la app real y Firestore simulado: 1440 px sin desplazamiento; 390 px sin desplazamiento horizontal de página.
+- Pruebas: 243, todas pasan; build correcto.
+
 ## JJ Valoraciones — cierre de pendientes (reglas v6) — 7 dic 2026
 
 ### Hecho

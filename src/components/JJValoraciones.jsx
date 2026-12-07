@@ -79,16 +79,38 @@ function Veredicto({ f }) {
   );
 }
 
-// Barra: dónde está la cotización frente al precio máximo y al valor intrínseco
-function Barra({ precio, f, moneda }) {
-  if (precio == null || f.vi == null) return <span className="jjv-tenue">—</span>;
-  const tope = Math.max(precio, f.vi) * 1.15;
-  const x = (v) => `${Math.max(0, Math.min(100, (v / tope) * 100))}%`;
+// Barra: dónde está la cotización frente al valor intrínseco. Escala de 0,5 a 1,5 veces el
+// valor, con cuatro zonas: verde oscuro hasta tu precio máximo de compra, verde claro hasta
+// un 10 % por debajo del valor, amarillo (precio justo, ±10 %) y rojo (más de un 10 % por
+// encima). La raya es el valor intrínseco y el punto, la cotización.
+const ESCALA_MIN = 0.5;
+const ESCALA_MAX = 1.5;
+function Barra({ precio, f, moneda, grande = false }) {
+  if (precio == null || !(f.vi > 0)) return <span className="jjv-tenue">—</span>;
+  const pos = (valor) => Math.max(0, Math.min(100, ((valor / f.vi - ESCALA_MIN) / (ESCALA_MAX - ESCALA_MIN)) * 100));
+  const zonas = [
+    ['jjv-z1', 0, pos(f.precioMax)],
+    ['jjv-z2', pos(f.precioMax), pos(f.vi * 0.9)],
+    ['jjv-z3', pos(f.vi * 0.9), pos(f.vi * 1.1)],
+    ['jjv-z4', pos(f.vi * 1.1), 100],
+  ];
+  const fuera = precio < f.vi * ESCALA_MIN ? ' (fuera de escala, por debajo)' : precio > f.vi * ESCALA_MAX ? ' (fuera de escala, por encima)' : '';
   return (
-    <div className="jjv-barra" title={`Cotización ${fmtCotizacion(precio, moneda)} · precio máximo ${fmtCotizacion(f.precioMax, moneda)} · valor ${fmtCotizacion(f.vi, moneda)}`}>
-      <div className="jjv-barra-zona" style={{ width: x(f.precioMax) }} />
-      <div className="jjv-barra-vi" style={{ left: x(f.vi) }} />
-      <div className={`jjv-barra-precio ${precio <= f.vi ? 'jjv-bajo' : 'jjv-alto'}`} style={{ left: x(precio) }} />
+    <div className={`jjv-barra${grande ? ' jjv-barra-grande' : ''}`} role="img"
+      aria-label={`Cotización ${fmtCotizacion(precio, moneda)}${fuera}; precio máximo ${fmtCotizacion(f.precioMax, moneda)}; valor ${fmtCotizacion(f.vi, moneda)}`}
+      title={`Cotización ${fmtCotizacion(precio, moneda)}${fuera} · precio máximo ${fmtCotizacion(f.precioMax, moneda)} · valor ${fmtCotizacion(f.vi, moneda)}`}>
+      <div className="jjv-barra-pista">
+        {zonas.map(([c, a, b]) => b > a && <div key={c} className={`jjv-barra-zona ${c}`} style={{ left: `${a}%`, width: `${b - a}%` }} />)}
+        <div className="jjv-barra-vi" style={{ left: `${pos(f.vi)}%` }} />
+        <div className="jjv-barra-precio" style={{ left: `${pos(precio)}%` }} />
+      </div>
+      {grande && (
+        <div className={`jjv-barra-etiquetas${pos(f.vi) - pos(f.precioMax) < 35 ? ' jjv-cerca' : ''}`}>
+          {pos(f.precioMax) > 0 && <span className="jjv-et-max" style={{ left: `${pos(f.precioMax)}%` }}>Precio máx. de compra<b>{fmtCotizacion(f.precioMax, moneda)}</b></span>}
+          <span style={{ left: `${pos(f.vi)}%` }}>Valor intrínseco<b>{fmtCotizacion(f.vi, moneda)}</b></span>
+        </div>
+      )}
+      {grande && fuera && <p className="hint">La cotización ({fmtCotizacion(precio, moneda)}) se sale de la escala, que va de 0,5 a 1,5 veces el valor intrínseco.</p>}
     </div>
   );
 }
@@ -107,20 +129,79 @@ function Fiabilidad({ f }) {
   return <span className={`jjv-fiab jjv-fiab-${f.nivelFiabilidad}`}>{fmtNumber(f.fiabilidad, 0)} · {f.nivelFiabilidad}</span>;
 }
 
+// ---------- Tarjetas comunes del Resumen y del Resumen final ----------
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const fechaUTC = (iso) => new Date(`${iso}T00:00:00Z`);
+const mesAnio = (d) => `${MES[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`;
+// Etiqueta del ejercicio fiscal: «2026» si es año natural; si no, «feb 26 – ene 27»
+function etiquetaEjercicio(cierres, i) {
+  const fin = fechaUTC(cierres[i]);
+  const ini = i > 0 ? fechaUTC(cierres[i - 1]) : new Date(Date.UTC(fin.getUTCFullYear() - 1, fin.getUTCMonth(), fin.getUTCDate()));
+  ini.setUTCDate(ini.getUTCDate() + 1);
+  if (ini.getUTCMonth() === 0 && fin.getUTCMonth() === 11 && ini.getUTCFullYear() === fin.getUTCFullYear()) return String(fin.getUTCFullYear());
+  return `${mesAnio(ini)} – ${mesAnio(fin)}`;
+}
+const zonaCagr = (c) => (c > 0.15 ? 'más del 15 % anual' : c >= 0.07 ? 'entre el 7 y el 15 % anual' : 'menos del 7 % anual');
+const FRASE_VEREDICTO = {
+  INF: ['INFRAVALORADA', 'cotiza más de un 10 % por debajo de su valor intrínseco'],
+  JUS: ['PRECIO JUSTO', 'cotiza a menos de un 10 % de su valor intrínseco'],
+  SOB: ['SOBREVALORADA', 'cotiza más de un 10 % por encima de su valor intrínseco'],
+};
+
+function TarjetasResumen({ v, f, precio, moneda, margenExigido, estadoPrecio }) {
+  const ultimo = v.cierres[v.cierres.length - 1];
+  const anios = (fechaUTC(ultimo) - fechaUTC(hoyISO())) / (365.25 * 86400000);
+  const ppDiv = f.cagr != null && f.cagrSinDiv != null ? (f.cagr - f.cagrSinDiv) * 100 : null;
+  return (
+    <>
+      <div className="jjv-kpis">
+        <div className="jjv-kpi">
+          <span>Cotización hoy ({moneda})</span>
+          <b>{fmtCotizacion(precio, moneda)}</b>
+          <small>{estadoPrecio || '—'}</small>
+        </div>
+        <div className="jjv-kpi">
+          <span>Valor intrínseco hoy ({moneda})</span>
+          <b>{fmtCotizacion(f.vi, moneda)}</b>
+          <small>precio máx. de compra: {fmtCotizacion(f.precioMax, moneda)}</small>
+        </div>
+        <div className="jjv-kpi">
+          <span>Margen de seguridad</span>
+          <b className={claseMargen(f.margen)}>{pct(f.margen)}</b>
+          <small>pides {pct(margenExigido, 0)}</small>
+        </div>
+        <div className="jjv-kpi">
+          <span>Rentabilidad esperada (CAGR) hasta {mesAnio(fechaUTC(ultimo))}</span>
+          <b className={claseCagr(f.cagr)}>{pct(f.cagr)}</b>
+          <small>{f.cagr != null ? `${fmtNumber(anios, 1)} años · ${zonaCagr(f.cagr)}${ppDiv != null ? ` · ${fmtNumber(ppDiv, 1)} p.p. por dividendos` : ''}` : 'sin cotización'}</small>
+        </div>
+      </div>
+      {f.veredicto && (
+        <div className={`jjv-banda jjv-banda-${f.veredicto}`} role="status">
+          <b>{FRASE_VEREDICTO[f.veredicto][0]}:</b> {FRASE_VEREDICTO[f.veredicto][1]}
+        </div>
+      )}
+    </>
+  );
+}
+
 // ---------- Resumen ----------
-function Resumen({ fila, escenario, onCerrar }) {
+function Resumen({ fila, escenario, margenExigido, estadoPrecio, onCerrar }) {
   const { v, f, moneda } = fila;
   const historia = escenario === 'ponderado' ? null : v.historia?.[escenario];
   return (
     <div className="modal-backdrop" onClick={onCerrar}>
       <div className="modal jjv-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Resumen de ${fila.symbol}`}>
         <h3>{fila.symbol} · resumen {NOMBRE_ESC[escenario].toLowerCase()}</h3>
-        <p className="jjv-historia">{historia || 'Sin historia escrita para este escenario.'}</p>
+        {historia && <p className="jjv-historia">{historia}</p>}
+        <TarjetasResumen v={v} f={f} precio={fila.precio} moneda={moneda} margenExigido={margenExigido} estadoPrecio={estadoPrecio} />
+        <div className="jjv-bloque">
+          <h4>¿Dónde está el precio?</h4>
+          <Barra precio={fila.precio} f={f} moneda={moneda} grande />
+        </div>
         <div className="jjv-datos">
-          <div><span>Valor intrínseco hoy</span><b>{fmtCotizacion(f.vi, moneda)}</b></div>
-          <div><span>Precio máximo de compra</span><b>{fmtCotizacion(f.precioMax, moneda)}</b></div>
           <div><span>PER de salida</span><b>{veces(f.multiplo)}</b></div>
-          <div><span>Múltiplos que cuentan</span><b>{f.usados.map((k) => ({ per: 'PER', ev_ebit: 'EV/EBIT', ev_fcf: 'EV/FCF' })[k]).join(', ') || '—'}</b></div>
+          <div><span>Múltiplos que cuentan</span><b>{f.usados.map((k) => NOMBRE_MULT[k]).join(', ') || '—'}</b></div>
         </div>
         <ModeloAnual v={v} f={f} moneda={moneda} />
         <div className="modal-actions"><button className="btn jjv-boton" onClick={onCerrar}>Cerrar</button></div>
@@ -158,6 +239,23 @@ const CLASE_TEXTO = {
   'cíclica': 'Cíclica: el PER se aplica al BPA medio de varios años, no al de un año bueno o malo.',
 };
 
+// Parte la regla del múltiplo justo en pasos: por «; » y antes de «Sin datos», sin cortar dentro de paréntesis.
+function pasos(texto) {
+  const out = [];
+  let nivel = 0;
+  let actual = '';
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === '(') nivel++;
+    if (c === ')') nivel--;
+    const corte = nivel === 0 && ((c === ';' && texto[i + 1] === ' ') || (c === '.' && texto.startsWith(' Sin datos', i + 1)));
+    if (corte) { out.push(actual.trim()); actual = ''; i++; continue; }
+    actual += c;
+  }
+  if (actual.trim()) out.push(actual.trim());
+  return out;
+}
+
 // Resumen final: lo que hay que saber para decidir, en una pantalla, y por qué sale así.
 function ResumenFinal({ fila, escenario, precio, margenExigido, estadoPrecio }) {
   const { v, moneda } = fila;
@@ -166,39 +264,115 @@ function ResumenFinal({ fila, escenario, precio, margenExigido, estadoPrecio }) 
   const propio = escenario === 'ponderado' ? 'base' : escenario;
   const bpaHoy = v.escenarios[propio]?.hoy?.bpa;
   const perHoy = precio > 0 && bpaHoy > 0 ? precio / bpaHoy : null;
-  const dpa1 = f.dpa?.[0];
-  const rentDiv = precio > 0 && dpa1 != null ? dpa1 / precio : null;
   const ultimo = v.cierres.length - 1;
+  const enCurso = v.cierres.findIndex((c) => c >= hoy);
   const reglaMJ = v.reglas?.find((r) => /^Múltiplo justo/.test(r.texto))?.texto;
+  const conPrecio = precio > 0;
+  const filasAnio = [
+    ['Valor intrínseco', (i) => fmtCotizacion(f.po[i], moneda)],
+    ['Potencial frente a la cotización', (i) => (conPrecio && f.po[i] > 0 ? pct(f.po[i] / precio - 1) : '—'), (i) => (conPrecio && f.po[i] > 0 ? (f.po[i] >= precio ? 'jjv-bien' : 'jjv-mal') : '')],
+    ['Margen de seguridad', (i) => (conPrecio && f.po[i] > 0 ? pct(1 - precio / f.po[i]) : '—'), (i) => (conPrecio && f.po[i] > 0 ? claseMargen(1 - precio / f.po[i]) : '')],
+    ['Precio máximo de compra', (i) => fmtCotizacion(f.po[i] != null ? f.po[i] * (1 - margenExigido) : null, moneda)],
+    ['BPA', (i) => fmtNumber(f.bpa[i], 2)],
+    ['Dividendo', (i) => fmtNumber(f.dpa[i], 2)],
+  ];
   const porque = [];
-  if (precio > 0 && f.vi > 0) {
+  porque.push(`Escenario ${NOMBRE_ESC[escenario].toLowerCase()}${escenario === 'ponderado' ? ' (50 % base, 25 % optimista, 25 % pesimista)' : ''}; valoración automática con datos a ${fmtDate(v.fecha)} y horizonte hasta ${fmtDate(v.cierres[ultimo])}.`);
+  if (conPrecio && f.vi > 0) {
     const dif = precio / f.vi - 1;
-    porque.push(`La cotización (${fmtCotizacion(precio, moneda)}) está un ${pct(Math.abs(dif))} ${dif > 0 ? 'por encima' : 'por debajo'} del valor intrínseco (${fmtCotizacion(f.vi, moneda)}): ${VEREDICTO[f.veredicto].toLowerCase()}${f.conTuMargen ? ', y cumple el margen que pides' : ''}.`);
+    porque.push(`La cotización (${fmtCotizacion(precio, moneda)}) está un ${pct(Math.abs(dif))} ${dif > 0 ? 'por encima' : 'por debajo'} del valor intrínseco (${fmtCotizacion(f.vi, moneda)})${f.conTuMargen ? ' y cumple el margen que pides' : ''}.`);
   } else porque.push('Sin cotización no hay margen ni CAGR: solo el valor intrínseco.');
   porque.push(`El valor es la media ponderada de ${f.usados.map((k) => `${NOMBRE_MULT[k]} (${pct(v.pesos[k], 0)})`).join(', ') || '—'}${f.usados.length < 3 ? '; el resto no cuenta (marcado, negativo o a más del 40 % de la mediana)' : ''}.`);
   porque.push(`PER justo del escenario ${veces(f.multiplo)} frente a una mediana de 5 años de ${veces(v.medianaPER5)}${perHoy ? ` y al PER de ${veces(perHoy)} que paga hoy el mercado` : ''}.`);
-  if (f.bpa?.[0] != null && f.bpa?.[ultimo] != null) porque.push(`BPA de ${fmtNumber(f.bpa[0], 2)} en ${v.cierres[0].slice(0, 4)} a ${fmtNumber(f.bpa[ultimo], 2)} en ${v.cierres[ultimo].slice(0, 4)}.`);
-  if (f.cagr != null) porque.push(`Comprando hoy, el valor de ${v.cierres[ultimo].slice(0, 4)} (${fmtCotizacion(f.po[ultimo], moneda)}) más los dividendos dan un ${pct(f.cagr)} al año (${pct(f.cagrSinDiv)} sin dividendos).`);
-  if (CLASE_TEXTO[v.clase]) porque.push(CLASE_TEXTO[v.clase]);
+  if (f.bpa?.[0] != null && f.bpa?.[ultimo] != null) porque.push(`BPA de ${fmtNumber(f.bpa[0], 2)} en ${etiquetaEjercicio(v.cierres, 0)} a ${fmtNumber(f.bpa[ultimo], 2)} en ${etiquetaEjercicio(v.cierres, ultimo)}.`);
+  if (f.cagr != null) porque.push(`Comprando hoy, el valor al final (${fmtCotizacion(f.po[ultimo], moneda)}) más los dividendos dan un ${pct(f.cagr)} al año (${pct(f.cagrSinDiv)} sin dividendos).`);
+  porque.push(f.fiabilidad != null ? `Fiabilidad del consenso: ${fmtNumber(f.fiabilidad, 0)} (${f.nivelFiabilidad}).` : 'Fiabilidad del consenso: sin datos (Yahoo no da sorpresas del BPA).');
+  porque.push(CLASE_TEXTO[v.clase] || 'Empresa normal: múltiplos sobre el beneficio de los últimos 12 meses.');
   if (f.bajaConfianza) porque.push(`Baja confianza: ${f.bajaConfianza}`);
+  const pasosMJ = reglaMJ ? pasos(reglaMJ.replace(/^Múltiplo justo:\s*/, '')) : [];
   return (
     <>
-      <div className="jjv-datos">
-        <div><span>Cotización</span><b>{fmtCotizacion(precio, moneda)}</b><span className="jjv-tenue">{estadoPrecio}</span></div>
-        <div><span>Valor intrínseco hoy ({NOMBRE_ESC[escenario].toLowerCase()})</span><b>{fmtCotizacion(f.vi, moneda)}</b></div>
-        <div><span>Margen de seguridad</span><b className={claseMargen(f.margen)}>{pct(f.margen)}</b></div>
-        <div><span>Precio máximo con tu margen ({pct(margenExigido, 0)})</span><b>{fmtCotizacion(f.precioMax, moneda)}</b></div>
-        <div><span>CAGR esperado</span><b className={claseCagr(f.cagr)}>{pct(f.cagr)}</b></div>
-        <div><span>Dividendo {v.cierres[0].slice(0, 4)}</span><b>{dpa1 != null ? `${fmtNumber(dpa1, 2)} ${moneda}${rentDiv != null ? ` · ${pct(rentDiv)}` : ''}` : '—'}</b></div>
-        <div><span>Veredicto</span><Veredicto f={f} /></div>
+      <TarjetasResumen v={v} f={f} precio={precio} moneda={moneda} margenExigido={margenExigido} estadoPrecio={estadoPrecio} />
+      <div className="jjv-bloque">
+        <h4>¿Cómo de barata está hoy?</h4>
+        <Barra precio={precio} f={f} moneda={moneda} grande />
       </div>
-      <ModeloAnual v={v} f={f} moneda={moneda} />
-      <div className="jjv-reglas">
-        <span>Por qué sale este resultado</span>
-        <ul>{porque.map((t, i) => <li key={i}>{t}</li>)}</ul>
-        {reglaMJ && <p className="jjv-nota">{reglaMJ}</p>}
+      <div className="jjv-bloque">
+        <h4>Valor intrínseco al cierre de cada año</h4>
+        <div className="tabla-scroll jjv-anios">
+          <table className="tabla-simple">
+            <thead>
+              <tr>
+                <th>Ejercicio</th>
+                {v.cierres.map((c, i) => (
+                  <th key={c} className={`num${i === enCurso ? ' jjv-en-curso' : ''}`}>{etiquetaEjercicio(v.cierres, i)}{i === enCurso ? ' · en curso' : ''}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filasAnio.map(([nombre, valor, clase]) => (
+                <tr key={nombre}>
+                  <th scope="row">{nombre}</th>
+                  {v.cierres.map((c, i) => <td key={c} className={`num ${clase ? clase(i) : ''}`}>{valor(i)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="jjv-bloque">
+        <h4>Por qué sale este resultado</h4>
+        <ul className="jjv-porque">
+          {porque.map((t, i) => <li key={i}>{t}</li>)}
+          {pasosMJ.length > 0 && (
+            <li>Múltiplo justo, paso a paso:
+              <ol>{pasosMJ.map((t, i) => <li key={i}>{t}</li>)}</ol>
+            </li>
+          )}
+        </ul>
       </div>
     </>
+  );
+}
+
+// Origen del método: de dónde viene y en qué se diferencia (resumen con palabras propias)
+const URL_ARTICULO = 'https://aleinversor.substack.com/p/valoraciones-en-tiempo-real';
+const URL_HERRAMIENTA = 'https://aleinversor.com/valoraciones/';
+function OrigenMetodo({ onCerrar }) {
+  return (
+    <div className="modal-backdrop" onClick={onCerrar}>
+      <div className="modal jjv-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Origen del método">
+        <h3>Origen del método</h3>
+        <p className="jjv-nota">
+          JJ Valoraciones se inspira en «Valoraciones en tiempo real», de Ale Inversor (publicado el 6 de diciembre de 2026).
+          Esto es un resumen propio; el artículo y sus imágenes son de su autor.
+        </p>
+        <h4>La idea, en pocas líneas</h4>
+        <ul className="jjv-porque">
+          <li><b>Una fila por empresa</b> con veredicto, valor intrínseco, margen de seguridad y rentabilidad esperada, recalculados con la cotización del momento.</li>
+          <li><b>Tres escenarios y uno ponderado</b> (base, pesimista, optimista y 50/25/25). El que manda es el base.</li>
+          <li><b>Múltiplo justo</b> por empresa: PER, EV/EBIT y EV/FCF con pesos; el que se aleja mucho de los demás no cuenta.</li>
+          <li><b>Valor intrínseco</b> = múltiplo justo × lo ganado en los últimos 12 meses, sin extraordinarios.</li>
+          <li><b>Precio máximo de compra</b> = valor × (1 − el margen que pides); por defecto, 25 %.</li>
+          <li><b>Fiabilidad del consenso</b>: una nota de 0 a 100 según lo que aciertan los analistas con esa empresa.</li>
+          <li><b>CAGR a unos 5 años con dividendos</b>, con semáforo: verde por encima del 15 %, amarillo del 7 al 15 %, rojo por debajo.</li>
+          <li><b>Tipo de empresa</b>: a una cíclica se le aplica el múltiplo sobre un beneficio normalizado.</li>
+        </ul>
+        <h4>En qué se diferencia JJ Valoraciones</h4>
+        <ul className="jjv-porque">
+          <li>Usa datos gratuitos (Yahoo Finance y SEC EDGAR), no las guías de cada empresa.</li>
+          <li>La valoración es automática y sale marcada «no revisada»: nadie la ha repasado empresa a empresa.</li>
+          <li>Valora tu universo (Cartera y Seguimiento) y, con el buscador, cualquier empresa del mercado.</li>
+          <li>Las reglas que faltaban (bancos, utilities, cíclicas, casos raros) están escritas en la pestaña Supuestos de cada ficha.</li>
+        </ul>
+        <p className="jjv-nota">
+          Artículo: <a href={URL_ARTICULO} target="_blank" rel="noopener noreferrer">Valoraciones en tiempo real (Substack)</a> ·
+          Herramienta: <a href={URL_HERRAMIENTA} target="_blank" rel="noopener noreferrer">aleinversor.com/valoraciones</a>
+        </p>
+        <p className="hint">No es una recomendación de inversión: son estimaciones con datos públicos que pueden tener errores.</p>
+        <div className="modal-actions"><button className="btn jjv-boton" onClick={onCerrar}>Cerrar</button></div>
+      </div>
+    </div>
   );
 }
 
@@ -251,7 +425,7 @@ function EstadosFinancieros({ v, moneda }) {
   );
 }
 
-function Ficha({ fila, escenario, precio, margenExigido, estadoPrecio, onCerrar, onActualizar, actualizando }) {
+function Ficha({ fila, escenario, precio, margenExigido, estadoPrecio, onCerrar, onActualizar, actualizando, onOrigen }) {
   const { v, moneda } = fila;
   const [pestana, setPestana] = useState(PESTANAS[0]);
   const escs = useMemo(() => calcularEscenarios(v), [v]);
@@ -367,7 +541,10 @@ function Ficha({ fila, escenario, precio, margenExigido, estadoPrecio, onCerrar,
           ) : <p className="hint">Sin fuentes guardadas.</p>
         )}
 
-        <div className="modal-actions"><button className="btn jjv-boton" onClick={onCerrar}>Cerrar</button></div>
+        <div className="modal-actions">
+          {onOrigen && <button className="btn jjv-boton jjv-enlace" onClick={onOrigen}>Origen del método</button>}
+          <button className="btn jjv-boton" onClick={onCerrar}>Cerrar</button>
+        </div>
       </div>
     </div>
   );
@@ -386,6 +563,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
   // Empresa elegida en el buscador: { symbol } si es de tu universo; si es de fuera,
   // { symbol, externa: { u, doc, precio, cargando, error } } (valoración rápida que no se guarda)
   const [elegida, setElegida] = useState(null);
+  const [origen, setOrigen] = useState(false); // ventana «Origen del método»
 
   useEffect(() => {
     setValoraciones(null);
@@ -512,11 +690,15 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
         ? `No se pudo actualizar la cotización: se muestra el último precio, de las ${horaPrecios}.`
         : 'No se pudo descargar la cotización: sin precio no hay margen ni CAGR.'
       : `Sin cotización nueva para ${sinActualizar.join(', ')}: se muestra la última que llegó${horaPrecios ? ` (antes de las ${fmtHora(ultimaActualizacion)})` : ''}.`;
-  const estadoPrecio = (x) =>
-    x.externa ? 'de la descarga de datos de la valoración'
-      : x.precio == null ? 'sin cotización'
-        : sinActualizar.includes(x.symbol) ? 'último precio que llegó: la actualización falló'
-          : `en vivo${horaPrecios ? ` · a las ${fmtHora(ultimaActualizacion)}` : ''}`;
+  const estadoPrecio = (x) => {
+    if (x.externa) return 'precio de la descarga de datos';
+    if (x.precio == null) return 'sin cotización';
+    const t = x.q?.marketTime ? new Date(x.q.marketTime * 1000) : ultimaActualizacion;
+    if (sinActualizar.includes(x.symbol)) return `sin conexión: último precio${t ? ` del ${fmtDate(t)} a las ${fmtHora(t)}` : ''}`;
+    const ahora = Date.now() / 1000;
+    const abierta = !x.q?.spark || (ahora >= x.q.spark.start && ahora <= x.q.spark.end + 60);
+    return abierta ? `en vivo${t ? ` · ${fmtHora(t)}` : ''}` : `mercado cerrado: cierre del ${fmtDate(t)}`;
+  };
   const filaAbierta = abierto && (filas.find((x) => x.symbol === abierto.symbol) || (filaExterna?.symbol === abierto.symbol ? filaExterna : null));
 
   const Botones = ({ x }) => (
@@ -530,7 +712,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
     <div className="jjv">
       <div className="page-head">
         <div>
-          <h1 className="page-title">JJ Valoraciones</h1>
+          <h1 className="page-title">JJ Valoraciones <button className="btn jjv-boton jjv-origen" onClick={() => setOrigen(true)} aria-label="Origen del método">i Origen</button></h1>
           <p className="page-sub">
             Valor intrínseco por múltiplos de tus acciones de Cartera y Seguimiento.
             {valoraciones && ` ${valoradas} de ${filas.length} valoradas.`}
@@ -703,7 +885,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
       </p>
 
       {filaAbierta && valoracionCompleta(filaAbierta.v) && abierto.tipo === 'resumen' && (
-        <Resumen fila={filaAbierta} escenario={escenario} onCerrar={() => setAbierto(null)} />
+        <Resumen fila={filaAbierta} escenario={escenario} margenExigido={margenExigido} estadoPrecio={estadoPrecio(filaAbierta)} onCerrar={() => setAbierto(null)} />
       )}
       {filaAbierta && valoracionCompleta(filaAbierta.v) && abierto.tipo === 'ficha' && (
         <Ficha
@@ -712,11 +894,13 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
           precio={filaAbierta.precio}
           margenExigido={margenExigido}
           estadoPrecio={estadoPrecio(filaAbierta)}
+          onOrigen={() => setOrigen(true)}
           onCerrar={() => setAbierto(null)}
           onActualizar={() => (filaAbierta.externa ? valorarExterna(ext.u) : valorar(filaAbierta))}
           actualizando={!!enCurso[filaAbierta.symbol]}
         />
       )}
+      {origen && <OrigenMetodo onCerrar={() => setOrigen(false)} />}
     </div>
   );
 }
