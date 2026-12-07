@@ -1,0 +1,109 @@
+// Valor intrínseco por múltiplos (JJ Valoraciones). Funciones puras, sin red.
+//
+// Tres valores por acción, sin descontar:
+//   V_PER    = PER × BPA (TTM sin extraordinarios)
+//   V_EBIT   = (EV/EBIT × EBIT − deuda neta) / acciones diluidas
+//   V_FCF    = (EV/FCF × FCF* − deuda neta) / acciones diluidas
+// VI = media ponderada de los que cuentan (los pesos se reparten entre ellos).
+//
+// Las cifras de empresa (EBIT, FCF, deuda neta, acciones) van en la misma
+// unidad (por ejemplo millones); BPA y resultado, por acción.
+
+export const MULTIPLOS = ['per', 'ev_ebit', 'ev_fcf'];
+const DESVIO_MAX = 0.4; // un múltiplo no cuenta si su objetivo se aleja >40 % de la mediana
+
+const num = (x) => typeof x === 'number' && isFinite(x);
+
+// FCF* = media del FCF (TTM y los 2 ejercicios anteriores) + intereses tras impuestos − SBC
+export function fcfAjustado({ fcf, interesesTrasImpuestos = 0, sbc = 0 }) {
+  const lista = fcf.filter(num);
+  if (!lista.length) return null;
+  return lista.reduce((s, x) => s + x, 0) / lista.length + interesesTrasImpuestos - sbc;
+}
+
+// Valor por acción de cada múltiplo para un punto (hoy o un cierre de año).
+// p = { bpa, ebit, fcf (ya ajustado, FCF*), deudaNeta, acciones }
+// mult = { per, ev_ebit, ev_fcf }
+export function valoresPorMultiplo(p, mult) {
+  const porAccion = (m, base) =>
+    num(m) && num(base) && num(p.deudaNeta) && num(p.acciones) && p.acciones > 0
+      ? (m * base - p.deudaNeta) / p.acciones
+      : null;
+  return {
+    per: num(mult.per) && num(p.bpa) ? mult.per * p.bpa : null,
+    ev_ebit: porAccion(mult.ev_ebit, p.ebit),
+    ev_fcf: porAccion(mult.ev_fcf, p.fcf),
+  };
+}
+
+function mediana(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// Qué múltiplos cuentan. objetivos = { per: [..], ev_ebit: [..], ev_fcf: [..] }
+// (valores por acción de cada año proyectado; se suman). usar = { per: false, ... }
+// marca los que el analista excluye a mano.
+export function multiplosUsados(objetivos, usar = {}) {
+  const sumas = {};
+  for (const k of MULTIPLOS) {
+    const serie = objetivos[k];
+    if (!serie || !serie.length || !serie.every(num)) continue;
+    sumas[k] = serie.reduce((s, x) => s + x, 0);
+  }
+  // La mediana es la de los tres (los calculables), también los marcados «no usar».
+  const claves = Object.keys(sumas);
+  const med = claves.length ? mediana(Object.values(sumas)) : null;
+  return claves.filter(
+    (k) => usar[k] !== false && (claves.length < 2 || Math.abs(sumas[k] / med - 1) <= DESVIO_MAX)
+  );
+}
+
+// Media ponderada de los valores de los múltiplos usados.
+export function mediaPonderada(valores, pesos, usados) {
+  let suma = 0;
+  let peso = 0;
+  for (const k of usados) {
+    if (!num(valores[k]) || !num(pesos[k])) continue;
+    suma += valores[k] * pesos[k];
+    peso += pesos[k];
+  }
+  return peso > 0 ? suma / peso : null;
+}
+
+// Valoración completa de un escenario.
+// hoy: punto TTM; anios: puntos proyectados al cierre de cada ejercicio
+// (cifras proyectadas y deuda neta proyectada). Si no hay años, la regla del
+// 40 % se aplica sobre los valores de hoy.
+export function valorar({ hoy, anios = [], mult, pesos, usar = {} }) {
+  const vHoy = valoresPorMultiplo(hoy, mult);
+  const vAnios = anios.map((a) => valoresPorMultiplo(a, mult));
+  const objetivos = {};
+  for (const k of MULTIPLOS) objetivos[k] = anios.length ? vAnios.map((v) => v[k]) : [vHoy[k]];
+  const usados = multiplosUsados(objetivos, usar);
+  return {
+    viHoy: mediaPonderada(vHoy, pesos, usados),
+    valoresHoy: vHoy,
+    po: vAnios.map((v) => mediaPonderada(v, pesos, usados)),
+    usados,
+  };
+}
+
+// Margen de seguridad, precio máximo de compra y veredicto.
+export const margen = (precio, vi) => 1 - precio / vi;
+export const precioMaximo = (vi, margenExigido = 0.25) => vi * (1 - margenExigido);
+export function veredicto(precio, vi) {
+  const m = margen(precio, vi);
+  const e = 1e-9; // para que un margen de 10 % exacto no quede en 0,0999…
+  if (m >= 0.1 - e) return 'INF';
+  if (m <= -0.1 + e) return 'SOB';
+  return 'JUS';
+}
+
+// Escenario ponderado 50/25/25. Acepta números o listas del mismo largo.
+export function ponderado(base, optimista, pesimista) {
+  const f = (b, o, p) => (num(b) && num(o) && num(p) ? 0.5 * b + 0.25 * o + 0.25 * p : null);
+  if (Array.isArray(base)) return base.map((b, i) => f(b, optimista[i], pesimista[i]));
+  return f(base, optimista, pesimista);
+}
