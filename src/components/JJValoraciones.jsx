@@ -7,7 +7,7 @@ import { serieMultiplo, estadisticas } from '../lib/historicoMultiplo';
 import { SOLO_LECTURA } from '../lib/modo';
 import {
   filaValoracion, calcularEscenarios, valoracionCompleta, ESCENARIOS, factorFiabilidad,
-  valoracionAutomatica, hayQueRecalcular, REGLAS_VERSION,
+  valoracionAutomatica, hayQueRecalcular, REGLAS_VERSION, medianaPERAnual,
 } from '../lib/valoraciones';
 import FichaHistoricoMultiplo from './FichaHistoricoMultiplo';
 import { FichaResultados } from './FichaFinanzas';
@@ -22,21 +22,26 @@ import { FichaResultados } from './FichaFinanzas';
 const mercadoDe = (exchangeId) => (exchangeId === 'us' ? 'us' : exchangeId || 'otro');
 
 // Mediana del PER de 5 años (o null si no hay historial suficiente)
-async function medianaPER5(symbol, moneda, mercado) {
+// Sin BPA en el histórico (Europa): precios diarios / BPA anual de los ejercicios de `datos`.
+async function medianaPER5(symbol, moneda, mercado, datosPromesa, hoy) {
   try {
     const h = await obtenerHistoricoMultiplo(symbol, moneda, mercado);
     const st = estadisticas(serieMultiplo(h.precios, h.bpa));
-    return st?.mediana5 ?? null;
+    if (st?.mediana5 != null) return { mediana: st.mediana5, fuente: null };
+    const datos = await datosPromesa;
+    const r = medianaPERAnual(h.precios, datos?.anios, hoy);
+    return r ? { mediana: r.mediana, fuente: `precios diarios / BPA anual desde ${r.desde}` } : { mediana: null, fuente: null };
   } catch {
-    return null;
+    return { mediana: null, fuente: null };
   }
 }
 
 // Descarga los datos, calcula y devuelve el documento que se guarda
 async function valorarAhora(u, hoy) {
   const mercado = mercadoDe(u.exchangeId);
-  const [datos, mediana] = await Promise.all([obtenerDatosValoracion(u.symbol, u.moneda, mercado), medianaPER5(u.symbol, u.moneda, mercado)]);
-  const r = valoracionAutomatica(datos, { medianaPER5: mediana, hoy });
+  const datosPromesa = obtenerDatosValoracion(u.symbol, u.moneda, mercado);
+  const [datos, med] = await Promise.all([datosPromesa, medianaPER5(u.symbol, u.moneda, mercado, datosPromesa, hoy)]);
+  const r = valoracionAutomatica(datos, { medianaPER5: med.mediana, medianaFuente: med.fuente, hoy });
   if (r.valorada) return r.valoracion;
   return { symbol: u.symbol, automatica: true, version: REGLAS_VERSION, fecha: hoy, sinValorar: r.motivo, avisos: r.avisos || [] };
 }
@@ -93,7 +98,7 @@ function Rango52({ q, moneda }) {
 }
 
 function Fiabilidad({ f }) {
-  if (f.fiabilidad == null) return <span className="jjv-tenue">—</span>;
+  if (f.fiabilidad == null) return <span className="jjv-tenue">sin datos</span>;
   return <span className={`jjv-fiab jjv-fiab-${f.nivelFiabilidad}`}>{fmtNumber(f.fiabilidad, 0)} · {f.nivelFiabilidad}</span>;
 }
 
@@ -212,6 +217,7 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
             </button>
           </p>
         )}
+        {fila.f?.bajaConfianza && <p className="jjv-aviso-auto jjv-baja">Valoración de baja confianza. {fila.f.bajaConfianza}</p>}
         <div className="jjv-seg jjv-pestanas" role="tablist">
           {PESTANAS.map((p) => (
             <button key={p} role="tab" aria-selected={pestana === p} className={pestana === p ? 'active' : ''} onClick={() => setPestana(p)}>{p}</button>
@@ -268,7 +274,7 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
           <div className="jjv-datos">
             <div><span>Pesos PER / EV-EBIT / EV-FCF</span><b>{pct(v.pesos.per, 0)} / {pct(v.pesos.ev_ebit, 0)} / {pct(v.pesos.ev_fcf, 0)}</b></div>
             <div><span>Mediana del PER a 5 años</span><b>{veces(v.medianaPER5)}</b></div>
-            <div><span>Fiabilidad del consenso</span><b>{fiab ? `${fmtNumber(v.fiabilidad.nota, 0)} · ${fiab.nivel} · recorte ${pct(1 - (v.fiabilidad.factor ?? fiab.factor), 0)}${v.fiabilidad.limitados ? ' · datos limitados' : ''}` : '—'}</b></div>
+            <div><span>Fiabilidad del consenso</span><b>{fiab ? `${fmtNumber(v.fiabilidad.nota, 0)} · ${fiab.nivel} · recorte ${pct(1 - (v.fiabilidad.factor ?? fiab.factor), 0)}${v.fiabilidad.limitados ? ' · datos limitados' : ''}` : `sin datos (Yahoo no da sorpresas del BPA) · recorte ${pct(1 - (v.fiabilidad?.factor ?? 1), 0)}`}</b></div>
             <div><span>Datos a fecha</span><b>{fmtDate(v.fecha)}</b></div>
             {v.clase && <div><span>Clase</span><b>{v.clase}</b></div>}
             {v.reglas?.length > 0 && (
@@ -494,7 +500,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
                         <td className={`num ${claseCagr(x.f.cagr)}`}>{pct(x.f.cagr)}<span className="cell-sub">sin div. {pct(x.f.cagrSinDiv)}</span></td>
                         <td className="num">{veces(x.f.multiplo)}</td>
                         <td className="num">{veces(x.f.perForward)}{x.v.medianaPER5 != null && <span className="cell-sub">mediana {veces(x.v.medianaPER5)}</span>}</td>
-                        <td className="jjv-fecha">{fmtDate(x.f.fecha)}{x.v?.automatica && <span className="cell-sub">automática · no revisada</span>}</td>
+                        <td className="jjv-fecha">{fmtDate(x.f.fecha)}{x.v?.automatica && <span className="cell-sub">automática · no revisada</span>}{x.f.bajaConfianza && <span className="cell-sub jjv-baja" title={x.f.bajaConfianza}>baja confianza</span>}</td>
                       </>
                     ) : (
                       <td colSpan={7} className="jjv-sin">{textoSinValorar(x)}</td>
@@ -536,6 +542,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
                       <div><span>Precio máx.</span><b>{fmtCotizacion(x.f.precioMax, x.moneda)}</b></div>
                       <div><span>PER salida</span><b>{veces(x.f.multiplo)}</b></div>
                       <div><span>Datos a</span><b>{fmtDate(x.f.fecha)}</b></div>
+                      {x.f.bajaConfianza && <div><span>Confianza</span><b className="jjv-baja">baja: {x.f.bajaConfianza}</b></div>}
                     </div>
                   </>
                 ) : (

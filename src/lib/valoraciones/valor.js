@@ -90,16 +90,59 @@ export function valorar({ hoy, anios = [], mult, pesos, usar = {} }) {
     deHoy[k] = [vHoy[k]];
     suma5[k] = vAnios.map((v) => v[k]);
   }
-  let usados = multiplosUsados(deHoy, usar);
-  if (anios.length) {
-    const porAnios = multiplosUsados(suma5, usar);
-    usados = usados.filter((k) => porAnios.includes(k));
+  const permitidos = MULTIPLOS.filter((k) => usar[k] !== false);
+  const valido = (k) => num(vHoy[k]) && vHoy[k] > 0 && vAnios.every((v) => num(v[k]) && v[k] > 0);
+  let usados;
+  let respaldo = null;
+  if (permitidos.length === 1) {
+    // Un solo múltiplo permitido (bancos: solo PER): la regla del 40 % no aplica.
+    usados = valido(permitidos[0]) ? permitidos : [];
+  } else {
+    usados = multiplosUsados(deHoy, usar);
+    if (anios.length) {
+      const porAnios = multiplosUsados(suma5, usar);
+      usados = usados.filter((k) => porAnios.includes(k));
+    }
+    if (!usados.length) ({ usados, respaldo } = respaldo40(vHoy, vAnios, permitidos.filter(valido)));
   }
   return {
     viHoy: mediaPonderada(vHoy, pesos, usados),
     valoresHoy: vHoy,
     po: vAnios.map((v) => mediaPonderada(v, pesos, usados)),
     usados,
+    respaldo,
+  };
+}
+
+// Respaldo de la regla del 40 % (decidido el 7 dic 2026 para los casos raros): si la regla
+// deja la empresa sin ningún múltiplo, cuenta el que menos se aleja de la mediana (su peor
+// desvío entre el valor de hoy y la suma de 5 años). Si incluso ese se aleja más del 40 %
+// en las dos medidas (los tres divergen), se usa EV/EBIT, el más neutro frente a la deuda y
+// a la inversión. Solo cuentan múltiplos con valor positivo hoy y todos los años. La
+// valoración queda marcada como de baja confianza.
+function respaldo40(vHoy, vAnios, candidatos) {
+  if (!candidatos.length) return { usados: [], respaldo: null };
+  const desvio = (k, valores) => {
+    const v = MULTIPLOS.map((m) => valores[m]).filter(num);
+    const med = mediana(v);
+    return med ? Math.abs(valores[k] / med - 1) : Infinity;
+  };
+  const suma = {};
+  for (const k of MULTIPLOS) suma[k] = vAnios.length && vAnios.every((v) => num(v[k])) ? vAnios.reduce((s, v) => s + v[k], 0) : vHoy[k];
+  const desvios = candidatos.map((k) => ({ k, hoy: desvio(k, vHoy), suma: desvio(k, suma) }));
+  desvios.sort((a, b) => Math.max(a.hoy, a.suma) - Math.max(b.hoy, b.suma));
+  const mejor = desvios[0];
+  const divergen = mejor.hoy > DESVIO_MAX && mejor.suma > DESVIO_MAX;
+  const k = divergen && candidatos.includes('ev_ebit') ? 'ev_ebit' : mejor.k;
+  const nombre = { per: 'PER', ev_ebit: 'EV/EBIT', ev_fcf: 'EV/FCF' }[k];
+  return {
+    usados: [k],
+    respaldo: {
+      multiplo: k,
+      motivo: divergen
+        ? `Los tres múltiplos se alejan más del 40 % de su mediana: se usa solo ${nombre}.`
+        : `La regla del 40 % no dejaba ningún múltiplo que pasara hoy y en la suma de 5 años: se usa solo ${nombre}, el más cercano a la mediana.`,
+    },
   };
 }
 

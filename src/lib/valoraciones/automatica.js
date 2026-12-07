@@ -9,7 +9,9 @@
 //     recortado por el factor de fiabilidad.
 //  2. Años 3 a 5: el crecimiento del BPA pasa en línea recta del del año 2 al objetivo
 //     = el menor entre el +5 años de Yahoo, el histórico (4 ejercicios) y el 20 %
-//     (con suelo de −20 %). Si no hay ni +5 años ni histórico, no se valora.
+//     (con suelo de −20 %). Un histórico negativo cuenta 0 % si el consenso del año 2
+//     crece (no se proyecta un bache pasado contra lo que esperan los analistas). Sin
+//     +5 años ni histórico, el crecimiento del consenso del año 2; sin eso, no se valora.
 //     Las ventas crecen al mismo ritmo.
 //  3. Margen EBIT, conversión del beneficio en FCF, intereses y SBC sobre ventas,
 //     impuestos y variación de acciones: media de los 3 últimos ejercicios, constantes.
@@ -18,22 +20,35 @@
 //  5. Optimista y pesimista: múltiplos de la regla y crecimiento de los años 3-5
 //     × 1,25 y × 0,6. Ponderado 50/25/25 (lo calcula modelo.js).
 //  6. Fiabilidad: Yahoo solo da unas 4 sorpresas del BPA; su nota pesa el 100 %
-//     y se marca «datos limitados».
+//     y se marca «datos limitados». Sin sorpresas: «sin datos» y sin recorte por ese
+//     motivo (solo el −5 % si el consenso pide crecer 5 puntos más que el histórico).
 //  7. Puntos del múltiplo justo: solo los que se pueden calcular; el resto, 0 y
 //     se listan como «sin datos».
-//  8. Cíclica: caída pico-suelo del EBIT > 40 % (hasta 10 años; no cuenta una caída
-//     en 2020-2021 recuperada en 2 años). El PER de hoy se aplica al BPA medio de
-//     hasta 5 años.
+//  8. Cíclica: caída pico-suelo del EBIT > 40 % y de las VENTAS > 15 % (hasta 10 años;
+//     no cuenta una caída en 2020-2021 recuperada en 2 años). Si solo cae el EBIT
+//     (amortización de una compra grande, un cargo puntual) no es ciclo. El PER de hoy
+//     se aplica al BPA medio de hasta 5 años.
 //  9. Bancos y aseguradoras: solo PER (EV/EBIT y EV/FCF no tienen sentido).
 // 10. Dividendo del año en curso: el mayor entre el anual de Yahoo y el pagado el
 //     último ejercicio; después, la regla general de dividendo.js.
+// 11. ROIC sin compras = (EBIT sin extraordinarios + amortización de intangibles) ×
+//     (1 − impuestos) / (capital invertido − fondo de comercio − intangibles): sin el
+//     sobreprecio pagado en las compras ni su amortización. Si Yahoo no da intangibles,
+//     solo se quita el fondo de comercio. Si ese capital es ≤ 0 con EBIT positivo, ROIC
+//     muy alto: se toma 100 %.
+// 12. Regla del 40 % sin ningún múltiplo: respaldo de valor.js (uno solo, «valoración
+//     de baja confianza»). Bancos: solo PER, sin regla del 40 %.
+// 13. Mediana del PER de 5 años: la de /api/historico-multiplo; si no hay (Europa),
+//     precios diarios de Yahoo / BPA del último ejercicio publicado (ejercicios disponibles).
+// 14. Deuda (en la ruta): con normas de EE. UU., deuda financiera sin arrendamientos
+//     (su alquiler ya resta en el EBITDA); con NIIF, deuda total con arrendamientos.
 
 import { fcfAjustado, valorar } from './valor.js';
 import { multiploJusto, pesosMultiplos, crecimientoBPA } from './multiploJusto.js';
 import { puntosSorpresa, factorFiabilidad } from './fiabilidad.js';
 import { dividendos } from './dividendo.js';
 
-export const REGLAS_VERSION = 2;
+export const REGLAS_VERSION = 3;
 const M = 1e6;
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const media = (xs) => {
@@ -55,19 +70,44 @@ export function esBancoOAseguradora(d) {
 
 // Caída pico-suelo más grande de una serie [{ fin, ebit }] (0,45 = 45 %), sin la
 // caída de 2020-2021 si en 2 años se volvió al pico anterior.
-export function caidaPicoSuelo(serie) {
-  const v = (serie || []).filter((x) => esNum(x.ebit));
+export function caidaPicoSuelo(serie, campo = 'ebit') {
+  const v = (serie || []).filter((x) => esNum(x[campo]));
   let peor = 0;
   for (let i = 1; i < v.length; i++) {
     const previos = v.slice(0, i);
-    const pico = Math.max(...previos.map((x) => x.ebit));
+    const pico = Math.max(...previos.map((x) => x[campo]));
     if (!(pico > 0)) continue;
-    const caida = 1 - v[i].ebit / pico;
+    const caida = 1 - v[i][campo] / pico;
     const anio = Number(v[i].fin.slice(0, 4));
-    const covid = (anio === 2020 || anio === 2021) && v.slice(i + 1, i + 3).some((x) => x.ebit >= pico);
+    const covid = (anio === 2020 || anio === 2021) && v.slice(i + 1, i + 3).some((x) => x[campo] >= pico);
     if (!covid) peor = Math.max(peor, caida);
   }
   return peor;
+}
+
+// Mediana del PER de 5 años cuando /api/historico-multiplo no da BPA (Europa): precio
+// diario / BPA del último ejercicio publicado (se da por publicado 75 días tras el
+// cierre). Solo cubre los ejercicios que da Yahoo (unos 4). precios: [[fecha, precio]].
+export function medianaPERAnual(precios, anios, hoy) {
+  const puntos = (anios || [])
+    .filter((a) => esNum(a.beneficioSin) && esNum(a.acciones) && a.acciones > 0)
+    .map((a) => ({ disp: sumarDias(a.fin, 75), val: a.beneficioSin / a.acciones }));
+  if (!puntos.length || !precios?.length) return null;
+  const desde5 = masAnios(hoy, -5);
+  const pers = [];
+  let i = -1;
+  for (const [f, p] of precios) {
+    while (i + 1 < puntos.length && puntos[i + 1].disp <= f) i++;
+    if (i < 0 || f < desde5 || !esNum(p) || !(puntos[i].val > 0)) continue;
+    pers.push(p / puntos[i].val);
+  }
+  if (pers.length < 250) return null; // menos de un año de cotizaciones: no es una mediana fiable
+  return { mediana: mediana(pers), desde: precios.find(([f]) => f >= puntos[0].disp)?.[0] || null };
+}
+function sumarDias(fecha, n) {
+  const d = new Date(`${fecha}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 // Dividendo por acción de cada ejercicio cerrado: pagos agrupados por el
@@ -93,7 +133,7 @@ function cagrSerie(valores) {
  * Devuelve { valorada: true, valoracion } con el formato de modelo.js, o
  * { valorada: false, motivo }.
  */
-export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().toISOString().slice(0, 10) } = {}) {
+export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = null, hoy = new Date().toISOString().slice(0, 10) } = {}) {
   const reglas = [];
   const avisos = [...(d.avisos || [])];
   const no = (motivo) => ({ valorada: false, motivo, avisos });
@@ -153,18 +193,24 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   const crecConsenso = bpaHoy > 0 && cons1.bpa > 0 ? Math.pow(cons1.bpa / bpaHoy, 1 / 2) - 1 : null;
   const fiab = nota != null
     ? factorFiabilidad(nota, { crecConsenso: crecConsenso != null ? crecConsenso * 100 : undefined, crecHistorico: crecHist != null ? crecHist * 100 : undefined })
-    : { nivel: 'baja', factor: 0.88, exigente: false };
+    : (() => {
+        const exigente = crecConsenso != null && crecHist != null && (crecConsenso - crecHist) * 100 > 5;
+        return { nivel: 'sin datos', factor: exigente ? 0.95 : 1, exigente };
+      })();
   regla(
     nota != null
       ? `Fiabilidad ${Math.round(nota)} (${fiab.nivel}, datos limitados: solo ${sorp.length} sorpresas del BPA, que pesan el 100 %). Consenso × ${fiab.factor.toFixed(2)}${fiab.exigente ? ' (incluye −5 % por pedir crecer más de 5 puntos sobre el histórico)' : ''}.`
-      : 'Sin sorpresas del BPA: fiabilidad baja por prudencia, consenso × 0,88.',
+      : `Sin sorpresas del BPA en Yahoo: fiabilidad «sin datos», sin recorte por ese motivo. Consenso × ${fiab.factor.toFixed(2)}${fiab.exigente ? ' (−5 % por pedir crecer más de 5 puntos sobre el histórico)' : ''}.`,
     'Yahoo Finance, historial de resultados'
   );
 
   // --- Crecimiento de los años 3 a 5 (regla 2) ---
-  const objetivos = [d.consenso?.crec5, crecHist].filter(esNum);
   // Sin +5 años ni histórico (p. ej. pérdidas al inicio): crecimiento del consenso del año 2.
   const crecSiguiente = cons0.bpa > 0 && cons1.bpa > 0 ? cons1.bpa / cons0.bpa - 1 : null;
+  // Un histórico negativo no se proyecta si los analistas esperan crecer el año 2: cuenta 0 %.
+  const histSuelo = crecHist != null && crecHist < 0 && crecSiguiente > 0;
+  const crecHistObj = histSuelo ? 0 : crecHist;
+  const objetivos = [d.consenso?.crec5, crecHistObj].filter(esNum);
   const sinObjetivos = !objetivos.length;
   if (sinObjetivos && esNum(crecSiguiente)) objetivos.push(crecSiguiente);
   if (!objetivos.length) return no('Sin crecimiento a 5 años de Yahoo, ni histórico del BPA, ni consenso positivo de los dos años para proyectar los años 3 a 5.');
@@ -172,7 +218,7 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   const g2 = cons0.bpa > 0 ? cons1.bpa / cons0.bpa - 1 : gObjetivo;
   regla(
     `Años 3-5: el crecimiento del BPA va de ${r1(g2 * 100)} % (año 2 del consenso) a ${r1(gObjetivo * 100)} % ` +
-      `(menor entre ${esNum(d.consenso?.crec5) ? `+5 años ${r1(d.consenso.crec5 * 100)} %, ` : ''}${crecHist != null ? `histórico ${r1(crecHist * 100)} %, ` : ''}${sinObjetivos ? `consenso del año 2 ${r1(crecSiguiente * 100)} % (no hay +5 años ni histórico), ` : ''}y 20 %).`,
+      `(menor entre ${esNum(d.consenso?.crec5) ? `+5 años ${r1(d.consenso.crec5 * 100)} %, ` : ''}${crecHist != null ? `histórico ${r1(crecHist * 100)} %${histSuelo ? ', que cuenta 0 % porque el consenso del año 2 crece' : ''}, ` : ''}${sinObjetivos ? `consenso del año 2 ${r1(crecSiguiente * 100)} % (no hay +5 años ni histórico), ` : ''}y 20 %).`,
     'Yahoo Finance'
   );
 
@@ -242,13 +288,15 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   // Clase (regla 8)
   const serieEbit = d.ebit10?.length ? d.ebit10 : anios.map((a) => ({ fin: a.fin, ebit: a.ebitSin }));
   const caida = caidaPicoSuelo(serieEbit);
-  const ciclica = caida > 0.4;
+  const serieVentas = d.ventas10?.length ? d.ventas10 : anios.map((a) => ({ fin: a.fin, ventas: a.ventas }));
+  const caidaVentas = caidaPicoSuelo(serieVentas, 'ventas');
+  const ciclica = caida > 0.4 && caidaVentas > 0.15;
   const bpaMedio5 = media(bpaHist.slice(-5));
   regla(
     ciclica
-      ? `Cíclica: el EBIT llegó a caer un ${Math.round(caida * 100)} % desde su pico. El PER de hoy se aplica al BPA medio de ${bpaHist.filter(esNum).length} años.`
-      : `No cíclica: la mayor caída del EBIT fue del ${Math.round(caida * 100)} % (límite 40 %).`,
-    d.ebit10?.length ? `SEC EDGAR, ${serieEbit.length} años` : `Yahoo Finance, ${serieEbit.length} años`
+      ? `Cíclica: el EBIT llegó a caer un ${Math.round(caida * 100)} % y las ventas un ${Math.round(caidaVentas * 100)} % desde su pico. El PER de hoy se aplica al BPA medio de ${bpaHist.filter(esNum).length} años.`
+      : `No cíclica: la mayor caída del EBIT fue del ${Math.round(caida * 100)} % (límite 40 %) y la de las ventas del ${Math.round(caidaVentas * 100)} % (límite 15 %; hacen falta las dos).`,
+    `${d.ebit10?.length ? `SEC EDGAR, EBIT de ${serieEbit.length} años` : `Yahoo Finance, EBIT de ${serieEbit.length} años`}; ${d.ventas10?.length ? `SEC EDGAR, ventas de ${serieVentas.length} años` : `Yahoo Finance, ventas de ${serieVentas.length} años`}`
   );
   const hoyPunto = {
     bpa: ciclica && esNum(bpaMedio5) ? bpaMedio5 : bpaHoy,
@@ -264,7 +312,11 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   const bpaFinal = base.anios[4].bpa;
   const g = bpaHoy > 0 && bpaFinal > 0 ? crecimientoBPA(bpaHoy, bpaFinal, 5) : gObjetivo * 100;
   const ua = anios[anios.length - 1];
-  const roic = esNum(ua.ebitSin) && ua.capitalInvertido > 0 ? (ua.ebitSin * (1 - impuestos)) / ua.capitalInvertido * 100 : null;
+  const conIntangibles = esNum(ua.intangibles);
+  const quitar = conIntangibles ? ua.intangibles : esNum(ua.fondoComercio) ? ua.fondoComercio : 0;
+  const capitalSinFC = esNum(ua.capitalInvertido) ? ua.capitalInvertido - quitar : null;
+  const ebita = esNum(ua.ebitSin) ? ua.ebitSin + (conIntangibles && esNum(ua.amortIntangibles) ? ua.amortIntangibles : 0) : null;
+  const roic = ebita == null || capitalSinFC == null ? null : capitalSinFC > 0 ? (ebita * (1 - impuestos)) / capitalSinFC * 100 : ebita > 0 ? 100 : null;
   const ebitda = ttm.ebitda ?? ua.ebitda;
   const deudaEbitda = esNum(ebitda) && ebitda > 0 ? d.balance.deudaNeta / ebitda : null;
   const primero = anios[0];
@@ -290,9 +342,9 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   const mj = multiploJusto({ g, roic: roic ?? 10, puntos: totalPuntos, medianaPER: medianaPER5, impuestos });
   if (!(mj.base.per > 0) || !(mj.pesimista.per > 0)) return no(`El múltiplo justo sale negativo o cero (PER base ${mj.base.per}x, pesimista ${mj.pesimista.per}x): el crecimiento esperado no permite valorar por múltiplos.`);
   regla(
-    `Múltiplo justo: g ${r1(mj.pasos.g)} %, ROIC ${roic != null ? r1(roic) + ' %' : '— (se toma 10 %)'} → tabla ${r1(mj.pasos.tabla)}x; ` +
+    `Múltiplo justo: g ${r1(mj.pasos.g)} %, ROIC ${roic != null ? r1(roic) + ' %' : '— (se toma 10 %)'}${quitar > 0 ? (conIntangibles ? ' (sin fondo de comercio ni intangibles de las compras)' : ' (sin el fondo de comercio de las compras)') : ''} → tabla ${r1(mj.pasos.tabla)}x; ` +
       `puntos ${totalPuntos >= 0 ? '+' : ''}${totalPuntos}${puntos.length ? ` (${puntos.map((p) => `${p.valor > 0 ? '+' : ''}${p.valor} ${p.texto}`).join('; ')})` : ''}; ` +
-      `mediana PER 5 años ${esNum(medianaPER5) ? r1(medianaPER5) + 'x' : '— (sin dato)'} → PER base ${mj.base.per}x, optimista ${mj.optimista.per}x, pesimista ${mj.pesimista.per}x. ` +
+      `mediana PER 5 años ${esNum(medianaPER5) ? r1(medianaPER5) + 'x' + (medianaFuente ? ` (${medianaFuente})` : '') : '— (sin dato)'} → PER base ${mj.base.per}x, optimista ${mj.optimista.per}x, pesimista ${mj.pesimista.per}x. ` +
       `Sin datos (cuentan 0): ${sinDatos.join(', ')}.`,
     'Cálculo propio con datos de Yahoo Finance y SEC EDGAR'
   );
@@ -318,8 +370,9 @@ export function valoracionAutomatica(d, { medianaPER5 = null, hoy = new Date().t
   // Si ningún múltiplo sobrevive a la regla del 40 % o el valor sale negativo, no se valora.
   for (const [nombre, p, mult] of [['base', base, mj.base], ['optimista', opt, mj.optimista], ['pesimista', pes, mj.pesimista]]) {
     const v = valorar({ hoy: hoyPunto, anios: quitarVentas(p.anios), mult, pesos, usar });
-    if (!v.usados.length) return no(`Escenario ${nombre}: ningún múltiplo da un valor aprovechable (PER, EV/EBIT y EV/FCF se descartan por la regla del 40 % o por valores negativos).`);
+    if (!v.usados.length) return no(`Escenario ${nombre}: ningún múltiplo da un valor positivo hoy y en los 5 años.`);
     if (!(v.viHoy > 0)) return no(`Escenario ${nombre}: el valor intrínseco sale negativo o cero.`);
+    if (v.respaldo) regla(`Valoración de baja confianza (escenario ${nombre}): ${v.respaldo.motivo}`, 'Regla del 40 %, respaldo');
   }
 
   return {

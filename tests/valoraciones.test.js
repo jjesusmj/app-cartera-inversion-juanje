@@ -382,8 +382,15 @@ test('cíclica: caída pico-suelo del EBIT, sin contar el covid recuperado', () 
   assert.ok(cerca(caidaPicoSuelo([{ fin: '2015-12-31', ebit: 100 }, { fin: '2016-12-31', ebit: 50 }, { fin: '2017-12-31', ebit: 120 }]), 0.5));
   const covid = [{ fin: '2019-12-31', ebit: 100 }, { fin: '2020-12-31', ebit: 30 }, { fin: '2021-12-31', ebit: 110 }];
   assert.equal(caidaPicoSuelo(covid), 0);
-  const r = valoracionAutomatica({ ...DATOS, ebit10: [{ fin: '2016-12-31', ebit: 300 * MM }, { fin: '2017-12-31', ebit: 100 * MM }, ...DATOS.anios.map((a) => ({ fin: a.fin, ebit: a.ebitSin }))] }, { medianaPER5: 20, hoy: '2026-12-07' });
+  const ebit10 = [{ fin: '2016-12-31', ebit: 300 * MM }, { fin: '2017-12-31', ebit: 100 * MM }, ...DATOS.anios.map((a) => ({ fin: a.fin, ebit: a.ebitSin }))];
+  // Solo cae el EBIT (las ventas no): no es cíclica (p. ej. amortización de una compra)
+  const soloEbit = valoracionAutomatica({ ...DATOS, ebit10 }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(soloEbit.valoracion.clase, 'normal');
+  // Caen el EBIT (−67 %) y las ventas (−30 %): cíclica
+  const ventas10 = [{ fin: '2016-12-31', ventas: 1000 * MM }, { fin: '2017-12-31', ventas: 700 * MM }, ...DATOS.anios.map((a) => ({ fin: a.fin, ventas: a.ventas }))];
+  const r = valoracionAutomatica({ ...DATOS, ebit10, ventas10 }, { medianaPER5: 20, hoy: '2026-12-07' });
   assert.equal(r.valoracion.clase, 'cíclica');
+  assert.ok(cerca(caidaPicoSuelo(ventas10, 'ventas'), 0.3));
   // PER sobre el BPA medio de los ejercicios (1,5 · 1,65 · 1,815 · 1,9965)
   assert.ok(cerca(r.valoracion.escenarios.base.hoy.bpa, (1.5 + 1.65 + 1.815 + 1.9965) / 4, 1e-9));
 });
@@ -407,3 +414,64 @@ test('recalcular: si falta, si cambian las reglas, a los 7 días o tras presenta
   assert.equal(valoracionCompleta({ sinValorar: 'motivo' }), false);
 });
 import { hayQueRecalcular as hayQueRecalcularImp, REGLAS_VERSION as REGLAS_V } from '../src/lib/valoraciones/index.js';
+
+import { medianaPERAnual } from '../src/lib/valoraciones/index.js';
+
+test('regla del 40 %: respaldo con un solo múltiplo y baja confianza', () => {
+  const mult = { per: 20, ev_ebit: 15, ev_fcf: 20 };
+  const pesos = { per: 0.25, ev_ebit: 0.35, ev_fcf: 0.4 };
+  // Hoy pasa solo el PER (200; 75 y 800 se alejan) y en 5 años solo EV/EBIT y EV/FCF
+  // (sumas 500, 1500, 2000): la regla no deja ninguno
+  const hoy = { bpa: 10, ebit: 5, fcf: 40, deudaNeta: 0, acciones: 1 };
+  const anio = { bpa: 5, ebit: 20, fcf: 20, deudaNeta: 0, acciones: 1 };
+  const anios = [anio, anio, anio, anio, anio];
+  const r = valorar({ hoy, anios, mult, pesos });
+  assert.ok(r.respaldo);
+  // Peor desvío: PER 67 % (5 años), EV/EBIT 62,5 % (hoy), EV/FCF 300 % → EV/EBIT
+  assert.deepEqual(r.usados, ['ev_ebit']);
+  assert.equal(r.viHoy, 75);
+  assert.match(r.respaldo.motivo, /más cercano a la mediana/);
+  // Sin años y con hoy divergente no hace falta respaldo: la mediana siempre pasa
+  assert.equal(valorar({ hoy, anios: [], mult, pesos }).respaldo, null);
+});
+
+test('regla del 40 %: bancos con un solo múltiplo permitido, sin regla', () => {
+  const r = valorar({ hoy: { bpa: 1, ebit: 50, fcf: 50, deudaNeta: 0, acciones: 1 }, anios: [], mult: { per: 10, ev_ebit: 10, ev_fcf: 10 }, pesos: { per: 1, ev_ebit: 0, ev_fcf: 0 }, usar: { ev_ebit: false, ev_fcf: false } });
+  // Con la regla, el PER (10) se alejaría de la mediana (500) y se perdería
+  assert.deepEqual(r.usados, ['per']);
+  assert.equal(r.viHoy, 10);
+  assert.equal(r.respaldo, null);
+});
+
+test('automática: sin sorpresas la fiabilidad es «sin datos» y no recorta', () => {
+  const r = valoracionAutomatica({ ...DATOS, sorpresas: [] }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(r.valoracion.fiabilidad.nota, null);
+  assert.equal(r.valoracion.fiabilidad.nivel, 'sin datos');
+  assert.equal(r.valoracion.fiabilidad.factor, 1);
+  assert.ok(cerca(r.valoracion.escenarios.base.anios[0].bpa, 2.2, 1e-9));
+});
+
+test('automática: histórico negativo cuenta 0 % si el consenso del año 2 crece', () => {
+  const baja = DATOS.anios.map((a, i) => ({ ...a, beneficioSin: 150 * MM * [1.4, 1.3, 1.2, 1.1][i] }));
+  const r = valoracionAutomatica({ ...DATOS, anios: baja }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(r.valorada, true);
+  assert.ok(r.valoracion.reglas.some((x) => /cuenta 0 % porque el consenso del año 2 crece/.test(x.texto)));
+});
+
+test('automática: ROIC sin fondo de comercio ni intangibles de las compras', () => {
+  const ua = DATOS.anios[3];
+  const anios = [...DATOS.anios.slice(0, 3), { ...ua, intangibles: 400 * MM, amortIntangibles: 20 * MM }];
+  const r = valoracionAutomatica({ ...DATOS, anios }, { medianaPER5: 20, hoy: '2026-12-07' });
+  // (266,2 + 20) × 0,8 / (798,6 − 400) = 57,4 %
+  assert.ok(r.valoracion.reglas.some((x) => /ROIC 57\.4 % \(sin fondo de comercio ni intangibles de las compras\)/.test(x.texto)));
+});
+
+test('mediana del PER con precios diarios y BPA anual (Europa)', () => {
+  const precios = [];
+  for (let d = new Date('2023-01-01T00:00:00Z'); d < new Date('2026-12-01T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) precios.push([d.toISOString().slice(0, 10), 30]);
+  const r = medianaPERAnual(precios, DATOS.anios, '2026-12-07');
+  // BPA 1,5 · 1,65 · 1,815 · 1,9965 → PER 20 · 18,2 · 16,5 · 15,0; el más largo en vigor da la mediana
+  assert.ok(r.mediana > 15 && r.mediana < 20.01);
+  assert.equal(r.desde, '2023-03-16');
+  assert.equal(medianaPERAnual(precios.slice(0, 100), DATOS.anios, '2026-12-07'), null);
+});

@@ -23,6 +23,9 @@ const GRUPOS = [
   ['annualTotalDebt', 'annualCashCashEquivalentsAndShortTermInvestments', 'annualStockholdersEquity', 'annualRepurchaseOfCapitalStock'],
   ['trailingTotalRevenue', 'trailingEBIT', 'trailingNormalizedIncome', 'trailingFreeCashFlow', 'trailingTotalUnusualItems', 'trailingInterestExpense'],
   ['trailingStockBasedCompensation', 'trailingEBITDA', 'trailingTaxRateForCalcs', 'quarterlyTotalDebt', 'quarterlyCashCashEquivalentsAndShortTermInvestments', 'quarterlyOrdinarySharesNumber'],
+  // Deuda financiera sin arrendamientos (para normas de EE. UU.) y fondo de comercio (ROIC sin compras)
+  ['annualLongTermDebt', 'annualCurrentDebt', 'quarterlyLongTermDebt', 'quarterlyCurrentDebt'],
+  ['annualGoodwill', 'annualGoodwillAndOtherIntangibleAssets', 'annualAmortizationOfIntangiblesIncomeStatement'],
 ];
 
 let tickersSec = null;
@@ -97,6 +100,16 @@ export default async function handler(req, res) {
     // --- Ejercicios cerrados (Yahoo, unos 4) ---
     const fines = (series.annualTotalRevenue || series.annualEBIT || []).map((e) => e.fecha);
     const en = (tipo, fin) => (series[tipo] || []).find((e) => e.fecha === fin)?.valor ?? null;
+    // Deuda: con normas de EE. UU. (US GAAP) el alquiler de los arrendamientos operativos ya
+    // resta en el EBIT y el EBITDA; sumar además su pasivo a la deuda los contaría dos veces.
+    // Allí se usa la deuda financiera (largo + corto plazo, sin arrendamientos). Con NIIF
+    // (Europa) el alquiler no resta en el EBITDA y el pasivo sí es deuda: deuda total.
+    const sinArr = (pre, fin) => {
+      const l = en(`${pre}LongTermDebt`, fin);
+      const c = en(`${pre}CurrentDebt`, fin);
+      return esNum(l) || esNum(c) ? (l ?? 0) + (c ?? 0) : null;
+    };
+    const deudaDe = (pre, fin, total) => (esUS && esNum(sinArr(pre, fin)) ? conv(sinArr(pre, fin)) : conv(total));
     const anios = fines.map((fin) => {
       const ebit = conv(en('annualEBIT', fin));
       const extra = conv(en('annualTotalUnusualItems', fin)) ?? 0;
@@ -113,7 +126,11 @@ export default async function handler(req, res) {
         acciones: en('annualOrdinarySharesNumber', fin),
         ebitda: conv(en('annualEBITDA', fin)),
         capitalInvertido: conv(en('annualInvestedCapital', fin)),
-        deuda: conv(en('annualTotalDebt', fin)),
+        fondoComercio: conv(en('annualGoodwill', fin)),
+        // Fondo de comercio + intangibles (sobre todo de compras) y su amortización: para el ROIC sin compras
+        intangibles: conv(en('annualGoodwillAndOtherIntangibleAssets', fin)),
+        amortIntangibles: conv(en('annualAmortizationOfIntangiblesIncomeStatement', fin)),
+        deuda: deudaDe('annual', fin, en('annualTotalDebt', fin)),
         caja: conv(en('annualCashCashEquivalentsAndShortTermInvestments', fin)),
         dividendosPagados: conv(en('annualCashDividendsPaid', fin)),
         recompras: conv(en('annualRepurchaseOfCapitalStock', fin)),
@@ -143,17 +160,24 @@ export default async function handler(req, res) {
     const cajaQ = tr('quarterlyCashCashEquivalentsAndShortTermInvestments');
     const ua = ultimo(anios);
     const balance = deudaQ
-      ? { fecha: deudaQ.fecha, deuda: conv(deudaQ.valor), caja: conv(cajaQ?.valor ?? 0) }
+      ? { fecha: deudaQ.fecha, deuda: deudaDe('quarterly', deudaQ.fecha, deudaQ.valor), caja: conv(cajaQ?.valor ?? 0) }
       : ua && ua.deuda != null ? { fecha: ua.fin, deuda: ua.deuda, caja: ua.caja ?? 0 } : null;
     if (balance) {
       balance.deudaNeta = balance.deuda - balance.caja;
-      fuente('Deuda neta (deuda total con arrendamientos − caja e inversiones a corto)', 'Yahoo Finance', balance.fecha);
+      fuente(
+        esUS && esNum(sinArr('quarterly', balance.fecha))
+          ? 'Deuda neta (deuda financiera sin arrendamientos, por normas de EE. UU. − caja e inversiones a corto)'
+          : 'Deuda neta (deuda total con arrendamientos − caja e inversiones a corto)',
+        'Yahoo Finance',
+        balance.fecha
+      );
     } else avisos.push('Sin deuda ni caja en Yahoo.');
 
     // --- Acciones: diluidas de EDGAR (EE. UU.); si no, en circulación de Yahoo ---
     let acciones = raw(resumen.defaultKeyStatistics?.sharesOutstanding);
     let accionesFuente = 'Yahoo Finance (acciones en circulación; Yahoo no da las diluidas)';
     let ebit10 = null;
+    let ventas10 = null;
     const splits = Object.values(chart?.events?.splits || {}).map((s) => ({ fecha: new Date(s.date * 1000).toISOString().slice(0, 10), ratio: s.numerator / s.denominator }));
     if (esUS && process.env.SEC_USER_AGENT) {
       try {
@@ -180,12 +204,26 @@ export default async function handler(req, res) {
           const fxSec = await tipoCambio(divisaSec, moneda);
           ebit10 = anuales(serieEdgar(facts, ['OperatingIncomeLoss'], divisaSec)).slice(-10).map((e) => ({ fin: e.end, ebit: e.val * fxSec }));
           if (ebit10.length) fuente('EBIT de hasta 10 años (para ver si es cíclica)', 'SEC EDGAR', ultimo(ebit10).fin);
+          ventas10 = anuales(serieEdgar(facts, ['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'SalesRevenueNet'], divisaSec))
+            .slice(-10)
+            .map((e) => ({ fin: e.end, ventas: e.val * fxSec }));
+          if (ventas10.length) fuente('Ventas de hasta 10 años (para ver si es cíclica)', 'SEC EDGAR', ultimo(ventas10).fin);
         }
       } catch (e) {
         avisos.push(`EDGAR no disponible (${e.message}): se usa Yahoo.`);
       }
     }
     if (accionesFuente.startsWith('Yahoo') && esNum(acciones)) fuente('Acciones', 'Yahoo Finance');
+    // ADR: las cuentas anuales vienen en acciones ordinarias (TSM: 5 por ADR). Se pasan a
+    // acciones equivalentes a las que cotizan para que el BPA histórico sea comparable.
+    const accAnual = ultimo(anios.filter((a) => esNum(a.acciones)))?.acciones;
+    if (esNum(accAnual) && esNum(acciones) && acciones > 0) {
+      const k = accAnual / acciones;
+      if (k > 1.5 || k < 0.67) {
+        for (const a of anios) if (esNum(a.acciones)) a.acciones /= k;
+        avisos.push(`Las acciones de las cuentas anuales (${Math.round(accAnual / 1e6)} M) no son las que cotizan (${Math.round(acciones / 1e6)} M; ADR u otra clase): se dividen entre ${Math.round(k * 100) / 100}.`);
+      }
+    }
 
     // --- Dividendos pagados por acción, por año natural del pago (10 años) ---
     const pagos = Object.values(chart?.events?.dividends || {})
@@ -237,6 +275,7 @@ export default async function handler(req, res) {
       balance,
       anios,
       ebit10,
+      ventas10,
       dividendo: {
         anual: raw(resumen.summaryDetail?.dividendRate),
         fechaEx: cal.exDividendDate?.fmt || resumen.summaryDetail?.exDividendDate?.fmt || null,

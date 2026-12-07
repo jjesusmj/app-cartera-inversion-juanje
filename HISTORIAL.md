@@ -2,6 +2,40 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — casos raros (reglas versión 3) — 7 dic 2026
+Rama `jj-valoraciones`. Decididas como lo haría un analista; cada regla está en `automatica.js` / `valor.js` y se ve en la ficha (Supuestos).
+
+### Hecho
+1. **Regla del 40 % sin ningún múltiplo:** cuenta el que menos se aleja de la mediana (peor desvío entre hoy y la suma de 5 años). Si se alejan los tres, EV/EBIT. Marca «valoración de baja confianza» en tabla, tarjeta y ficha. **Bancos:** solo PER, sin la regla.
+2. **Cíclicas:** hace falta una caída del EBIT > 40 % **y** de las ventas > 15 % (ventas de 10 años de EDGAR en EE. UU.). AMD, HPE y MRVL dejan de ser cíclicas.
+3. **ROIC sin compras:** (EBIT + amortización de intangibles) × (1 − t) / (capital invertido − fondo de comercio − intangibles), con datos de Yahoo.
+4. **Deuda con normas de EE. UU.:** deuda financiera sin arrendamientos, porque su alquiler ya resta en el EBITDA. Así no se cuentan dos veces. Con NIIF (Europa) sigue la deuda total.
+   - MCD: la deuda neta baja de 53.342 M a unos 39.000 M y desaparece el −2 por deuda > 3× EBITDA.
+   - El patrimonio negativo no rompe el ROIC, porque el capital invertido sigue siendo positivo (deuda > patrimonio negativo).
+5. **Histórico del BPA negativo:** cuenta 0 % en los años 3-5 si el consenso del año 2 crece (MC.PA, NKE, TSLA).
+6. **Mediana del PER en Europa:** precio diario de Yahoo / BPA del último ejercicio publicado, con los ejercicios disponibles (unos 4). Hace falta al menos un año de cotizaciones.
+7. **Fiabilidad sin sorpresas:** «sin datos», sin recorte (antes ×0,88).
+8. **ADR:** las acciones de las cuentas anuales se pasan a acciones equivalentes (TSM: ÷5).
+9. `SEC_USER_AGENT` está en Vercel (producción y vista previa). No se tocó.
+10. Pruebas: 234, todas pasan; build correcto. Valoradas con la cartera real: 33 de 38 de Juanje y 2 de 2 de Almudena.
+
+### Sin valorar (correcto)
+- ASTS, CLR.MC y CRWV: sin crecimiento.
+- SPCX: pérdidas.
+- ANT: múltiplo justo negativo.
+
+### Fallos conocidos / pendiente de revisar
+- **BPA de hoy frente a BPA del consenso:**
+  - El BPA de hoy es el normalizado de Yahoo (resta la amortización de las compras); el del consenso suele ser «ajustado» (no la resta).
+  - Por eso AMD, AVGO y JNJ salen bajas.
+  - Arreglo posible: sumar la amortización de intangibles al BPA de hoy.
+- **Calidad defensiva con poco crecimiento (MCD, PEP):**
+  - La tabla da un PER justo de 12-17x con g del 3-5 %, y la mediana de 26x solo entra en el optimista.
+  - Es la regla de la referencia.
+- **TSLA, NKE y RDDT:** salen muy sobrevaloradas por múltiplos; es lo que dan las reglas.
+- La mediana europea cubre unos 4 años, no 5.
+- Seguimos sin poder ver la vista previa sin iniciar sesión en Vercel.
+
 ## JJ Valoraciones — fase 5 (datos reales gratis) — 7 dic 2026
 Rama `jj-valoraciones` (sin unir a `main`).
 

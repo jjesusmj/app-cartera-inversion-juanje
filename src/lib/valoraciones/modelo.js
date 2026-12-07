@@ -69,6 +69,7 @@ export function calcularEscenarios(v) {
     mult: { per: ponderado(b.mult.per, o.mult.per, p.mult.per), ev_ebit: ponderado(b.mult.ev_ebit, o.mult.ev_ebit, p.mult.ev_ebit), ev_fcf: ponderado(b.mult.ev_fcf, o.mult.ev_fcf, p.mult.ev_fcf) },
     acciones: b.acciones,
     usados: b.usados,
+    respaldo: b.respaldo || o.respaldo || p.respaldo || null,
   };
   return r;
 }
@@ -84,6 +85,8 @@ export function filaValoracion(v, { precio, hoy, margenExigido = 0.25, escenario
     precioMax: vi != null ? precioMaximo(vi, margenExigido) : null,
     multiplo: esc.mult.per,
     usados: esc.usados,
+    // Regla del 40 % sin ningún múltiplo: se valora con uno solo (valoración de baja confianza)
+    bajaConfianza: esc.respaldo?.motivo || null,
     po: esc.po,
     dpa: esc.dpa,
     bpa: esc.bpa,
