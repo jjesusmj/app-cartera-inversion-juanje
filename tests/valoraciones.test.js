@@ -518,3 +518,19 @@ test('g del múltiplo justo: desde el último ejercicio cerrado hasta el año 5'
   const g = (Math.pow(bpa5 / 1.9965, 1 / 5) - 1) * 100;
   assert.ok(Math.abs(r.valoracion.multiploJusto.pasos.g - Math.round(g * 10) / 10) <= 0.1);
 });
+
+test('regla del 40 %: caso AMD (cada comprobación tiene su propia mediana)', () => {
+  // Valores por acción de AMD (7 dic 2026): hoy PER 158,9 · EV/EBIT 97,9 · EV/FCF 53,1;
+  // suma de 5 años PER 3.559 · EV/EBIT 1.696 · EV/FCF 3.422.
+  const uno = { per: 1, ev_ebit: 1, ev_fcf: 1 };
+  const hoy = { bpa: 158.9, ebit: 97.9, fcf: 53.1, deudaNeta: 0, acciones: 1 };
+  const anio = { bpa: 3559 / 5, ebit: 1696 / 5, fcf: 3422 / 5, deudaNeta: 0, acciones: 1 };
+  const r = valorar({ hoy, anios: [anio, anio, anio, anio, anio], mult: uno, pesos: { per: 0.25, ev_ebit: 0.35, ev_fcf: 0.4 } });
+  // Hoy la mediana es EV/EBIT: pasa solo él (EV/FCF −46 %, PER +62 %).
+  assert.deepEqual(multiplosUsados({ per: [158.9], ev_ebit: [97.9], ev_fcf: [53.1] }), ['ev_ebit']);
+  // En 5 años la mediana es EV/FCF: pasan PER (+4 %) y EV/FCF; EV/EBIT −50 % no.
+  assert.deepEqual(multiplosUsados({ per: [3559], ev_ebit: [1696], ev_fcf: [3422] }), ['per', 'ev_fcf']);
+  // Ninguno pasa las dos: respaldo con el de menor desvío máximo (EV/FCF 46 % < EV/EBIT 50 % < PER 62 %)
+  assert.deepEqual(r.usados, ['ev_fcf']);
+  assert.ok(r.respaldo);
+});

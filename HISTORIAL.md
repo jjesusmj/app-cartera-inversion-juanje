@@ -2,6 +2,15 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — revisión de la regla del 40 % con AMD — 7 dic 2026
+- No es un error. Cada comprobación tiene su propia mediana:
+  - Hoy: PER 158,9 · EV/EBIT 97,9 · EV/FCF 53,1. La mediana es EV/EBIT y pasa solo él (EV/FCF −46 %, PER +62 %).
+  - Suma de 5 años: PER 3.559 · EV/EBIT 1.696 · EV/FCF 3.422. La mediana es EV/FCF y pasan PER y EV/FCF.
+- Ningún múltiplo pasa las dos. Entra el respaldo con el de menor desvío máximo (EV/FCF) y AMD sale marcada «baja confianza».
+- Margen −750 %: a 451 $, AMD cotiza a 64 veces el BPA ajustado de 12 meses (7,06) y a unas 200 veces el FCF* (3.531 M tras restar 1.500 M de SBC). El consenso espera que el BPA se duplique el año 2.
+- El valor de hoy solo mira los 12 meses. El valor a 5 años es de 1.473 $ por acción, de ahí la CAGR del 33,7 %.
+- Prueba nueva con los números de AMD. Total: 239 pruebas.
+
 ## JJ Valoraciones — EBITA y crecimiento por ejercicios (reglas versión 5) — 7 dic 2026
 - **Regla 16:** el EV/EBIT usa el EBITA, es decir, el EBIT sin extraordinarios más la amortización de intangibles de compras. Se aplica al EBIT de hoy, al margen de proyección y al ROIC.
 - **Regla 17:** el crecimiento g del múltiplo justo (y el del consenso en la fiabilidad) va desde el BPA del último ejercicio cerrado, en la base del consenso, hasta el año 5. Los 12 meses solo cuentan para el valor de hoy.
