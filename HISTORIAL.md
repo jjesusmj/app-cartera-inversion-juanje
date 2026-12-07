@@ -2,6 +2,25 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — BPA en la base del consenso (reglas versión 4) — 7 dic 2026
+
+### Hecho
+- **BPA ajustado:** beneficio sin extraordinarios + amortización de intangibles de compras × (1 − impuestos), entre las acciones. Se usa en el BPA de hoy y en el histórico.
+- **Contraste** del BPA del último ejercicio con el BPA real que da el consenso (`yearAgoEps` de Yahoo):
+  - Diferencia ≤ 5 %: misma base, no se cambia nada.
+  - Entre 5 % y 50 %: aviso en la ficha. Manda el del consenso: el BPA de hoy y el histórico se pasan a su base y se les aplica el crecimiento del consenso (como hace la referencia).
+  - Más del 50 %: el dato del consenso no es creíble (HPE: ×2,9) y se usa el propio.
+- Pruebas: 236, todas pasan; build correcto.
+- Resultado antes → después (valor · margen · CAGR):
+  - AMD: 71,09 · −535 % · 32,2 % → 53,07 · −750 % · 33,7 %.
+  - AVGO: 160,05 · −98 % · 48,9 % → 121,56 · −161 % · 53,1 %.
+  - JNJ: 187,31 · −43 % · 7,1 % → 165,13 · −62 % · 3,1 %.
+  - Ninguna de las tres sube. El PER de hoy sí sube, pero:
+    - En AMD y AVGO la regla del 40 % deja solo EV/FCF.
+    - En JNJ, partir de un BPA más alto baja el crecimiento y el PER justo (de 22,5x a 19x).
+  - PEP y ENI.MI también bajan: el BPA de 12 meses en la base del consenso supera al consenso del año 1 recortado por fiabilidad, y el crecimiento sale cercano a 0 o negativo.
+- Pendiente: decidir si el EBIT del EV/EBIT también se ajusta (sin amortización de compras) y si g se mide desde el último ejercicio en vez de los 12 meses.
+
 ## JJ Valoraciones — casos raros (reglas versión 3) — 7 dic 2026
 Rama `jj-valoraciones`. Decididas como lo haría un analista; cada regla está en `automatica.js` / `valor.js` y se ve en la ficha (Supuestos).
 

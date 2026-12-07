@@ -40,6 +40,16 @@
 //     de baja confianza»). Bancos: solo PER, sin regla del 40 %.
 // 13. Mediana del PER de 5 años: la de /api/historico-multiplo; si no hay (Europa),
 //     precios diarios de Yahoo / BPA del último ejercicio publicado (ejercicios disponibles).
+// 15. BPA en la base del consenso (decidido el 7 dic 2026): los analistas dan el BPA
+//     «ajustado», sin la amortización de intangibles de compras. El BPA de hoy y el
+//     histórico se calculan igual: (beneficio sin extraordinarios + amortización de
+//     intangibles × (1 − impuestos)) / acciones. Se contrasta el del último ejercicio
+//     con el BPA real que da el consenso para ese año: si difieren más del 5 %, se avisa
+//     y manda el BPA real del consenso: el BPA de hoy y el histórico se pasan a su base
+//     (× BPA real del consenso / BPA propio) y se les aplica el crecimiento del consenso
+//     (como la referencia: crecimiento del consenso sobre el BPA real). Si difieren más
+//     del 50 % el dato del consenso no es creíble (otro ejercicio, otra clase de acción):
+//     se avisa y se queda el BPA propio.
 // 14. Deuda (en la ruta): con normas de EE. UU., deuda financiera sin arrendamientos
 //     (su alquiler ya resta en el EBITDA); con NIIF, deuda total con arrendamientos.
 
@@ -48,7 +58,7 @@ import { multiploJusto, pesosMultiplos, crecimientoBPA } from './multiploJusto.j
 import { puntosSorpresa, factorFiabilidad } from './fiabilidad.js';
 import { dividendos } from './dividendo.js';
 
-export const REGLAS_VERSION = 3;
+export const REGLAS_VERSION = 4;
 const M = 1e6;
 const esNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const media = (xs) => {
@@ -172,9 +182,18 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
   // --- Fiabilidad (regla 6) ---
   const sorp = (d.sorpresas || []).map((s) => s.sorpresa).filter(esNum);
   const nota = sorp.length ? puntosSorpresa(mediana(sorp)) : null;
-  const bpaHist = anios.map((a) => (esNum(a.beneficioSin) && esNum(a.acciones) && a.acciones > 0 ? a.beneficioSin / a.acciones : null));
+  // Regla 15: BPA ajustado (sin la amortización de intangibles de compras, tras impuestos)
+  const ajustado = (beneficio, amort, t) => beneficio + (esNum(amort) && amort > 0 ? amort * (1 - (esNum(t) ? Math.min(Math.max(t, 0), 0.5) : impuestos)) : 0);
+  let bpaHist = anios.map((a) => (esNum(a.beneficioSin) && esNum(a.acciones) && a.acciones > 0 ? ajustado(a.beneficioSin, a.amortIntangibles, a.impuestos) / a.acciones : null));
   const crecHist = cagrSerie(bpaHist);
-  const bpaHoy = d.ttm.beneficioSin / d.acciones;
+  const amortHoy = esNum(d.ttm.amortIntangibles) ? d.ttm.amortIntangibles : anios[anios.length - 1]?.amortIntangibles;
+  let bpaHoy = ajustado(d.ttm.beneficioSin, amortHoy, d.ttm.impuestos) / d.acciones;
+  if (esNum(amortHoy) && amortHoy > 0) {
+    regla(
+      `BPA ajustado como el del consenso: beneficio sin extraordinarios + amortización de intangibles de compras (${r1(amortHoy / M)} M) × (1 − impuestos). BPA de 12 meses ${r1(bpaHoy * 100) / 100}.`,
+      'Yahoo Finance'
+    );
+  }
   // Coherencia del consenso con el BPA de hoy: en algunos ADR Yahoo da el BPA del
   // consenso ya en la moneda de cotización y la ruta lo convierte otra vez.
   if (bpaHoy > 0 && cons0.bpa > 0) {
@@ -188,6 +207,24 @@ export function valoracionAutomatica(d, { medianaPER5 = null, medianaFuente = nu
       } else {
         return no(`El BPA del consenso (${r1(cons0.bpa)}) no cuadra con el de los últimos 12 meses (${r1(bpaHoy)}): revisar acciones o moneda.`);
       }
+    }
+  }
+  // Contraste con el BPA real que da el consenso para el último ejercicio cerrado (regla 15)
+  const bpaRealCons = esNum(cons0.bpaAnterior) && esNum(d.fx) && d.fx !== 1 && cons0.bpa !== d.consenso.anioActual.bpa ? cons0.bpaAnterior / d.fx : cons0.bpaAnterior;
+  const bpaUltimo = bpaHist[bpaHist.length - 1];
+  if (esNum(bpaRealCons) && bpaRealCons > 0 && bpaUltimo > 0) {
+    const dif = bpaUltimo / bpaRealCons - 1;
+    if (Math.abs(dif) > 0.5 || bpaUltimo / bpaRealCons > 1.5) {
+      avisos.push(`El BPA real del consenso del último ejercicio (${r1(bpaRealCons * 100) / 100}) se aleja más del 50 % del calculado (${r1(bpaUltimo * 100) / 100}): no es creíble y se usa el calculado.`);
+      regla(`BPA real del consenso descartado (diferencia ${r1(dif * 100)} %, más del 50 %): se usa el BPA calculado.`, 'Yahoo Finance, consenso y cuentas anuales');
+    } else if (Math.abs(dif) > 0.05) {
+      const k = bpaRealCons / bpaUltimo;
+      bpaHoy *= k;
+      bpaHist = bpaHist.map((b) => (esNum(b) ? b * k : b));
+      avisos.push(`El BPA del último ejercicio calculado aquí (${r1(bpaUltimo * 100) / 100}) difiere un ${r1(dif * 100)} % del real del consenso (${r1(bpaRealCons * 100) / 100}): manda el del consenso.`);
+      regla(`BPA en otra base que el consenso (diferencia ${r1(dif * 100)} % > 5 %): el BPA de hoy y el histórico se pasan a la base del consenso (× ${r1(k * 1000) / 1000}); BPA de 12 meses ${r1(bpaHoy * 100) / 100}. El crecimiento del consenso se aplica sobre su BPA real.`, 'Yahoo Finance, consenso y cuentas anuales');
+    } else {
+      regla(`BPA del último ejercicio en la misma base que el consenso (${r1(bpaUltimo * 100) / 100} frente a ${r1(bpaRealCons * 100) / 100}, diferencia ${r1(dif * 100)} %).`, 'Yahoo Finance, consenso y cuentas anuales');
     }
   }
   const crecConsenso = bpaHoy > 0 && cons1.bpa > 0 ? Math.pow(cons1.bpa / bpaHoy, 1 / 2) - 1 : null;

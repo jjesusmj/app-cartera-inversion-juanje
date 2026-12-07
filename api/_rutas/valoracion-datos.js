@@ -25,7 +25,7 @@ const GRUPOS = [
   ['trailingStockBasedCompensation', 'trailingEBITDA', 'trailingTaxRateForCalcs', 'quarterlyTotalDebt', 'quarterlyCashCashEquivalentsAndShortTermInvestments', 'quarterlyOrdinarySharesNumber'],
   // Deuda financiera sin arrendamientos (para normas de EE. UU.) y fondo de comercio (ROIC sin compras)
   ['annualLongTermDebt', 'annualCurrentDebt', 'quarterlyLongTermDebt', 'quarterlyCurrentDebt'],
-  ['annualGoodwill', 'annualGoodwillAndOtherIntangibleAssets', 'annualAmortizationOfIntangiblesIncomeStatement'],
+  ['annualGoodwill', 'annualGoodwillAndOtherIntangibleAssets', 'annualAmortizationOfIntangiblesIncomeStatement', 'trailingAmortizationOfIntangiblesIncomeStatement'],
 ];
 
 let tickersSec = null;
@@ -150,6 +150,7 @@ export default async function handler(req, res) {
       fcf: conv(tr('trailingFreeCashFlow')?.valor),
       intereses: conv(tr('trailingInterestExpense')?.valor),
       sbc: conv(tr('trailingStockBasedCompensation')?.valor),
+      amortIntangibles: conv(tr('trailingAmortizationOfIntangiblesIncomeStatement')?.valor),
       ebitda: conv(tr('trailingEBITDA')?.valor),
       impuestos: tr('trailingTaxRateForCalcs')?.valor ?? null,
     };
@@ -243,6 +244,8 @@ export default async function handler(req, res) {
         ventas: conv(raw(t.revenueEstimate?.avg)),
         crecimiento: raw(t.growth),
         analistas: raw(t.earningsEstimate?.numberOfAnalysts),
+        // BPA real del ejercicio anterior en la base del consenso (normalmente «ajustado»)
+        bpaAnterior: conv(raw(t.earningsEstimate?.yearAgoEps)),
       };
     };
     const consenso = { anioActual: periodo('0y'), siguiente: periodo('+1y'), crec5: periodo('+5y')?.crecimiento ?? null };

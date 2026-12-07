@@ -475,3 +475,27 @@ test('mediana del PER con precios diarios y BPA anual (Europa)', () => {
   assert.equal(r.desde, '2023-03-16');
   assert.equal(medianaPERAnual(precios.slice(0, 100), DATOS.anios, '2026-12-07'), null);
 });
+
+test('BPA ajustado: suma la amortización de intangibles tras impuestos', () => {
+  const r = valoracionAutomatica({ ...DATOS, ttm: { ...DATOS.ttm, amortIntangibles: 10 * MM } }, { medianaPER5: 20, hoy: '2026-12-07' });
+  // (210 + 10 × (1 − 0,2)) / 100 = 2,18
+  assert.ok(cerca(r.valoracion.escenarios.base.hoy.bpa, 2.18, 1e-9));
+  assert.ok(r.valoracion.reglas.some((x) => /BPA ajustado como el del consenso/.test(x.texto)));
+});
+
+test('BPA ajustado: contraste con el BPA real del consenso del último ejercicio', () => {
+  const conAnterior = (bpaAnterior) => ({ ...DATOS, consenso: { ...DATOS.consenso, anioActual: { ...DATOS.consenso.anioActual, bpaAnterior } } });
+  const opc = { medianaPER5: 20, hoy: '2026-12-07' };
+  // Misma base (diferencia < 5 %): no cambia nada
+  const igual = valoracionAutomatica(conAnterior(2.0), opc);
+  assert.ok(cerca(igual.valoracion.escenarios.base.hoy.bpa, 2.1, 1e-9));
+  assert.ok(igual.valoracion.reglas.some((x) => /misma base que el consenso/.test(x.texto)));
+  // El consenso va un 10 % por encima (1,9965 × 1,1): hoy pasa a su base, × 1,1
+  const otra = valoracionAutomatica(conAnterior(1.9965 * 1.1), opc);
+  assert.ok(cerca(otra.valoracion.escenarios.base.hoy.bpa, 2.1 * 1.1, 1e-9));
+  assert.ok(otra.valoracion.avisos.some((t) => /manda el del consenso/.test(t)));
+  // Más del 50 % de diferencia: no es creíble, se queda el propio
+  const rara = valoracionAutomatica(conAnterior(5), opc);
+  assert.ok(cerca(rara.valoracion.escenarios.base.hoy.bpa, 2.1, 1e-9));
+  assert.ok(rara.valoracion.avisos.some((t) => /no es creíble/.test(t)));
+});
