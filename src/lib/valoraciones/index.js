@@ -5,3 +5,4 @@ export * from './multiploJusto.js';
 export * from './fiabilidad.js';
 export * from './dividendo.js';
 export * from './modelo.js';
+export * from './automatica.js';

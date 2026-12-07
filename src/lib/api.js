@@ -508,8 +508,22 @@ export async function obtenerHistoricoMultiplo(symbol, currency, market) {
   return d;
 }
 
-// ---------- JJ Valoraciones: una valoración por ticker (solo lectura en la fase 3) ----------
-export async function listarValoraciones() {
-  const snap = await getDocs(collection(db, 'valoraciones'));
-  return Object.fromEntries(snap.docs.map((d) => [d.id, { symbol: d.id, ...d.data() }]));
+// ---------- JJ Valoraciones: una valoración por titular y ticker ----------
+// Firestore: valoraciones/{titular}/tickers/{ticker}. Solo la escribe la pantalla Valoraciones.
+const idValoracion = (symbol) => symbol.replace(/\//g, '_');
+
+export async function listarValoraciones(owner) {
+  const snap = await getDocs(collection(db, 'valoraciones', owner, 'tickers'));
+  return Object.fromEntries(snap.docs.map((d) => [d.data().symbol || d.id, { symbol: d.id, ...d.data() }]));
+}
+
+export async function guardarValoracion(owner, symbol, datos) {
+  comprobarEscritura();
+  return setDoc(doc(db, 'valoraciones', owner, 'tickers', idValoracion(symbol)), limpio({ ...datos, symbol }));
+}
+
+export async function obtenerDatosValoracion(symbol, currency, market) {
+  const res = await fetch(`/api/valoracion-datos?symbol=${encodeURIComponent(symbol)}&currency=${encodeURIComponent(currency || '')}&market=${encodeURIComponent(market || '')}`);
+  if (!res.ok) throw new Error(`El servidor respondió ${res.status}`);
+  return res.json();
 }

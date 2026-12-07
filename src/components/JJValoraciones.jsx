@@ -1,12 +1,45 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { listarValoraciones } from '../lib/api';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listarValoraciones, guardarValoracion, obtenerDatosValoracion, obtenerHistoricoMultiplo } from '../lib/api';
 import { useSort } from '../lib/useSort';
 import { fmtCotizacion, fmtNumber, fmtDate } from '../lib/format';
-import { filaValoracion, calcularEscenarios, valoracionCompleta, ESCENARIOS, factorFiabilidad } from '../lib/valoraciones';
+import { exchangeIdOf } from '../lib/exchanges';
+import { serieMultiplo, estadisticas } from '../lib/historicoMultiplo';
+import { SOLO_LECTURA } from '../lib/modo';
+import {
+  filaValoracion, calcularEscenarios, valoracionCompleta, ESCENARIOS, factorFiabilidad,
+  valoracionAutomatica, hayQueRecalcular, REGLAS_VERSION,
+} from '../lib/valoraciones';
+import FichaHistoricoMultiplo from './FichaHistoricoMultiplo';
+import { FichaResultados } from './FichaFinanzas';
 
 // JJ Valoraciones: valor intrínseco por múltiplos de las empresas de Cartera y
 // Seguimiento. Los cálculos están en src/lib/valoraciones/; aquí solo se pintan.
-// Una empresa sin valoración guardada sale «sin valorar»: nunca se inventan cifras.
+// La valoración automática se calcula en el navegador con /api/valoracion-datos y
+// la mediana del PER de /api/historico-multiplo, y se guarda en Firestore
+// (valoraciones/{titular}/tickers/{ticker}). La cotización nunca se guarda.
+// Si faltan datos, la empresa sale «sin valorar» con el motivo: nunca se inventan cifras.
+
+const mercadoDe = (exchangeId) => (exchangeId === 'us' ? 'us' : exchangeId || 'otro');
+
+// Mediana del PER de 5 años (o null si no hay historial suficiente)
+async function medianaPER5(symbol, moneda, mercado) {
+  try {
+    const h = await obtenerHistoricoMultiplo(symbol, moneda, mercado);
+    const st = estadisticas(serieMultiplo(h.precios, h.bpa));
+    return st?.mediana5 ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Descarga los datos, calcula y devuelve el documento que se guarda
+async function valorarAhora(u, hoy) {
+  const mercado = mercadoDe(u.exchangeId);
+  const [datos, mediana] = await Promise.all([obtenerDatosValoracion(u.symbol, u.moneda, mercado), medianaPER5(u.symbol, u.moneda, mercado)]);
+  const r = valoracionAutomatica(datos, { medianaPER5: mediana, hoy });
+  if (r.valorada) return r.valoracion;
+  return { symbol: u.symbol, automatica: true, version: REGLAS_VERSION, fecha: hoy, sinValorar: r.motivo, avisos: r.avisos || [] };
+}
 
 const NOMBRE_ESC = { base: 'Base', pesimista: 'Pesimista', optimista: 'Optimista', ponderado: 'Ponderado' };
 const VEREDICTO = { INF: 'Infravalorada', JUS: 'Justa', SOB: 'Sobrevalorada' };
@@ -107,9 +140,58 @@ function ModeloAnual({ v, f, moneda }) {
 }
 
 // ---------- Ficha completa ----------
-const PESTANAS = ['Valoración', 'Escenarios', 'Supuestos', 'Fuentes'];
+const PESTANAS = ['Valoración', 'Escenarios', 'Supuestos', 'Estados financieros', 'Múltiplos históricos', 'Seguimiento', 'Fuentes'];
 
-function Ficha({ fila, escenario, precio, margenExigido, onCerrar }) {
+function EstadosFinancieros({ v, moneda }) {
+  const e = v.entradas;
+  if (!e?.anios?.length) return <p className="hint">Sin estados financieros guardados.</p>;
+  const n = (x, d = 0) => fmtNumber(x, d);
+  const dpa = (fin) => e.dpa?.find((x) => x.fin === fin)?.dpa;
+  return (
+    <>
+      <p className="hint">Millones de {moneda}, sin extraordinarios. Fuente: Yahoo Finance (acciones: {e.acciones?.fuente || '—'}).</p>
+      <div className="tabla-scroll">
+        <table className="tabla-simple">
+          <thead><tr><th>Ejercicio</th><th className="num">Ventas</th><th className="num">EBIT</th><th className="num">Beneficio</th><th className="num">BPA</th><th className="num">FCF</th><th className="num">Deuda neta</th><th className="num">Dividendo</th></tr></thead>
+          <tbody>
+            {e.anios.map((a) => (
+              <tr key={a.fin}>
+                <td>{fmtDate(a.fin)}</td>
+                <td className="num">{n(a.ventas)}</td>
+                <td className="num">{n(a.ebitSin)}</td>
+                <td className="num">{n(a.beneficioSin)}</td>
+                <td className="num">{n(a.bpa, 2)}</td>
+                <td className="num">{n(a.fcf)}</td>
+                <td className="num">{n(a.deudaNeta)}</td>
+                <td className="num">{dpa(a.fin) != null ? n(dpa(a.fin), 2) : '—'}</td>
+              </tr>
+            ))}
+            {e.ttm && (
+              <tr className="jjv-fila-activa">
+                <td>12 meses a {fmtDate(e.ttm.fin)}</td>
+                <td className="num">{n(e.ttm.ventas)}</td>
+                <td className="num">{n(e.ttm.ebitSin)}</td>
+                <td className="num">—</td>
+                <td className="num">{n(e.ttm.bpa, 2)}</td>
+                <td className="num" title="FCF* = media de 3 FCF + intereses tras impuestos − SBC">{n(e.ttm.fcfAjustado)}*</td>
+                <td className="num">{n(e.balance?.deudaNeta)}</td>
+                <td className="num">—</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {e.consenso?.anioActual && (
+        <p className="jjv-nota">
+          Consenso de Yahoo: BPA {n(e.consenso.anioActual.bpa, 2)} en {e.consenso.anioActual.fin?.slice(0, 4)} y {n(e.consenso.siguiente?.bpa, 2)} en {e.consenso.siguiente?.fin?.slice(0, 4)}
+          {' '}(antes del recorte por fiabilidad).
+        </p>
+      )}
+    </>
+  );
+}
+
+function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar, actualizando }) {
   const { v, moneda } = fila;
   const [pestana, setPestana] = useState(PESTANAS[0]);
   const escs = useMemo(() => calcularEscenarios(v), [v]);
@@ -122,7 +204,15 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar }) {
     <div className="modal-backdrop" onClick={onCerrar}>
       <div className="modal jjv-modal jjv-ficha" onClick={(ev) => ev.stopPropagation()} role="dialog" aria-label={`Ficha de ${fila.symbol}`}>
         <h3>{fila.symbol} · {fila.nombre}</h3>
-        <div className="jjv-seg" role="tablist">
+        {v.automatica && (
+          <p className="jjv-aviso-auto">
+            Automática · no revisada · calculada el {fmtDate(v.fecha)}.{' '}
+            <button className="btn jjv-boton" onClick={onActualizar} disabled={actualizando || SOLO_LECTURA}>
+              {actualizando ? 'Actualizando…' : 'Actualizar valoración'}
+            </button>
+          </p>
+        )}
+        <div className="jjv-seg jjv-pestanas" role="tablist">
           {PESTANAS.map((p) => (
             <button key={p} role="tab" aria-selected={pestana === p} className={pestana === p ? 'active' : ''} onClick={() => setPestana(p)}>{p}</button>
           ))}
@@ -178,9 +268,30 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar }) {
           <div className="jjv-datos">
             <div><span>Pesos PER / EV-EBIT / EV-FCF</span><b>{pct(v.pesos.per, 0)} / {pct(v.pesos.ev_ebit, 0)} / {pct(v.pesos.ev_fcf, 0)}</b></div>
             <div><span>Mediana del PER a 5 años</span><b>{veces(v.medianaPER5)}</b></div>
-            <div><span>Fiabilidad del consenso</span><b>{fiab ? `${fmtNumber(v.fiabilidad.nota, 0)} · ${fiab.nivel} · recorte ${pct(1 - fiab.factor, 0)}` : '—'}</b></div>
+            <div><span>Fiabilidad del consenso</span><b>{fiab ? `${fmtNumber(v.fiabilidad.nota, 0)} · ${fiab.nivel} · recorte ${pct(1 - (v.fiabilidad.factor ?? fiab.factor), 0)}${v.fiabilidad.limitados ? ' · datos limitados' : ''}` : '—'}</b></div>
             <div><span>Datos a fecha</span><b>{fmtDate(v.fecha)}</b></div>
+            {v.clase && <div><span>Clase</span><b>{v.clase}</b></div>}
+            {v.reglas?.length > 0 && (
+              <div className="jjv-reglas">
+                <span>Reglas aplicadas</span>
+                <ol>{v.reglas.map((r, i) => <li key={i}>{r.texto} <i className="jjv-tenue">({r.fuente})</i></li>)}</ol>
+              </div>
+            )}
+            {v.avisos?.length > 0 && (
+              <div className="jjv-reglas"><span>Avisos de los datos</span><ul>{v.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul></div>
+            )}
           </div>
+        )}
+
+        {pestana === 'Estados financieros' && <EstadosFinancieros v={v} moneda={moneda} />}
+        {pestana === 'Múltiplos históricos' && (
+          <FichaHistoricoMultiplo symbol={fila.symbol} currency={moneda} exchangeId={fila.exchangeId} perfil={fila.perfil} objetivo={null} />
+        )}
+        {pestana === 'Seguimiento' && (
+          <>
+            <p className="hint">Resultados trimestrales frente a lo que esperaban los analistas (Yahoo Finance).</p>
+            <FichaResultados symbol={fila.symbol} currency={moneda} />
+          </>
         )}
 
         {pestana === 'Fuentes' && (
@@ -198,19 +309,23 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar }) {
 }
 
 // ---------- Pantalla ----------
-export default function JJValoraciones({ openLots, watchlist, prices }) {
+export default function JJValoraciones({ owner, openLots, watchlist, prices, perfiles = {}, onRefrescarPrecios }) {
   const [valoraciones, setValoraciones] = useState(null);
   const [error, setError] = useState(null);
   const [escenario, setEscenario] = useState('base');
   const [margenTexto, setMargenTexto] = useState(() => localStorage.getItem(MARGEN_KEY) || '25');
   const [abierto, setAbierto] = useState(null); // { tipo: 'resumen' | 'ficha', symbol }
+  const [enCurso, setEnCurso] = useState({}); // { symbol: true } mientras se valora
+  const [fallos, setFallos] = useState({}); // { symbol: mensaje } si falló la descarga
+  const [progreso, setProgreso] = useState(null); // { hechas, total }
 
   useEffect(() => {
-    listarValoraciones().then(setValoraciones).catch(() => {
+    setValoraciones(null);
+    listarValoraciones(owner).then(setValoraciones).catch(() => {
       setError('No se pudieron leer las valoraciones guardadas.');
       setValoraciones({});
     });
-  }, []);
+  }, [owner]);
 
   const margenExigido = Math.min(Math.max(parseFloat(String(margenTexto).replace(',', '.')) || 0, 0), 90) / 100;
   function cambiarMargen(texto) {
@@ -222,10 +337,64 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
   const universo = useMemo(() => {
     const m = new Map();
     [...openLots, ...watchlist].forEach((x) => {
-      if (!m.has(x.symbol)) m.set(x.symbol, { symbol: x.symbol, nombre: x.name || x.symbol, moneda: x.currency || 'EUR' });
+      if (!m.has(x.symbol)) {
+        m.set(x.symbol, { symbol: x.symbol, nombre: x.name || x.symbol, moneda: x.currency || 'EUR', exchangeId: exchangeIdOf(x), perfil: perfiles[x.symbol] || null });
+      }
     });
     return [...m.values()];
-  }, [openLots, watchlist]);
+  }, [openLots, watchlist, perfiles]);
+
+  // Valora una empresa y guarda el resultado (en la copia de solo lectura, solo en pantalla)
+  const valorar = useCallback(async (u) => {
+    setEnCurso((e) => ({ ...e, [u.symbol]: true }));
+    try {
+      const doc = await valorarAhora(u, hoyISO());
+      setValoraciones((prev) => ({ ...prev, [u.symbol]: doc }));
+      setFallos(({ [u.symbol]: _, ...resto }) => resto);
+      if (!SOLO_LECTURA) await guardarValoracion(owner, u.symbol, doc).catch(() => setError('No se pudo guardar alguna valoración en Firestore.'));
+    } catch (e) {
+      setFallos((f) => ({ ...f, [u.symbol]: e.message }));
+    } finally {
+      setEnCurso(({ [u.symbol]: _, ...resto }) => resto);
+    }
+  }, [owner]);
+
+  // Al abrir: valora las que faltan o están caducadas, de dos en dos.
+  // La cola sigue aunque cambie la lista de valoraciones; se para al salir de la pantalla.
+  const montado = useRef(true);
+  useEffect(() => () => { montado.current = false; }, []);
+  const lanzado = useRef('');
+  useEffect(() => {
+    if (!valoraciones || !universo.length) return;
+    const clave = `${owner}|${universo.map((u) => u.symbol).join(',')}`;
+    if (lanzado.current === clave) return;
+    lanzado.current = clave;
+    const pendientes = universo.filter((u) => hayQueRecalcular(valoraciones[u.symbol], hoyISO()));
+    if (!pendientes.length) return;
+    const vivo = () => montado.current && lanzado.current === clave;
+    let hechas = 0;
+    setProgreso({ hechas, total: pendientes.length });
+    const cola = [...pendientes];
+    const trabajador = async () => {
+      while (vivo() && cola.length) {
+        await valorar(cola.shift());
+        hechas += 1;
+        if (vivo()) setProgreso({ hechas, total: pendientes.length });
+      }
+    };
+    Promise.all([trabajador(), trabajador()]).then(() => vivo() && setProgreso(null));
+  }, [valoraciones, universo, owner, valorar]);
+
+  // Cotización cada 60 s mientras alguna bolsa de la lista está abierta y la pantalla se ve
+  useEffect(() => {
+    if (!onRefrescarPrecios) return undefined;
+    const id = setInterval(() => {
+      const ahora = Date.now() / 1000;
+      const abierta = Object.values(prices).some((q) => q?.spark && ahora >= q.spark.start && ahora <= q.spark.end + 60);
+      if (abierta && document.visibilityState === 'visible') onRefrescarPrecios();
+    }, 60000);
+    return () => clearInterval(id);
+  }, [prices, onRefrescarPrecios]);
 
   const hoy = hoyISO();
   const filas = useMemo(
@@ -240,6 +409,11 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
   );
   const { toggleSort, sortedRows, arrow } = useSort(filas, 'margen', 'desc');
   const valoradas = filas.filter((x) => x.f.valorada).length;
+  const textoSinValorar = (x) =>
+    enCurso[x.symbol] ? 'Valorando…'
+      : fallos[x.symbol] ? `Sin valorar · no se pudieron descargar los datos (${fallos[x.symbol]})`
+        : x.v?.sinValorar ? `Sin valorar · ${x.v.sinValorar}`
+          : 'Sin valorar · pendiente';
   const filaAbierta = abierto && filas.find((x) => x.symbol === abierto.symbol);
 
   const Botones = ({ x }) => (
@@ -257,6 +431,7 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
           <p className="page-sub">
             Valor intrínseco por múltiplos de tus acciones de Cartera y Seguimiento.
             {valoraciones && ` ${valoradas} de ${filas.length} valoradas.`}
+            {progreso && ` Valorando ${progreso.hechas} de ${progreso.total}…`}
           </p>
         </div>
       </div>
@@ -319,10 +494,10 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
                         <td className={`num ${claseCagr(x.f.cagr)}`}>{pct(x.f.cagr)}<span className="cell-sub">sin div. {pct(x.f.cagrSinDiv)}</span></td>
                         <td className="num">{veces(x.f.multiplo)}</td>
                         <td className="num">{veces(x.f.perForward)}{x.v.medianaPER5 != null && <span className="cell-sub">mediana {veces(x.v.medianaPER5)}</span>}</td>
-                        <td className="jjv-fecha">{fmtDate(x.f.fecha)}</td>
+                        <td className="jjv-fecha">{fmtDate(x.f.fecha)}{x.v?.automatica && <span className="cell-sub">automática · no revisada</span>}</td>
                       </>
                     ) : (
-                      <td colSpan={7} className="jjv-sin">Sin valorar · faltan los datos de la valoración</td>
+                      <td colSpan={7} className="jjv-sin">{textoSinValorar(x)}</td>
                     )}
                     <td className="num">{fmtCotizacion(x.precio, x.moneda)}</td>
                     <td><Rango52 q={x.q} moneda={x.moneda} /></td>
@@ -364,7 +539,7 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
                     </div>
                   </>
                 ) : (
-                  <p className="jjv-sin">Sin valorar · faltan los datos de la valoración</p>
+                  <p className="jjv-sin">{textoSinValorar(x)}</p>
                 )}
                 <div className="jjv-tarjeta-linea jjv-tenue">52 semanas: <Rango52 q={x.q} moneda={x.moneda} /></div>
                 <div className="card-actions"><Botones x={x} /></div>
@@ -383,7 +558,15 @@ export default function JJValoraciones({ openLots, watchlist, prices }) {
         <Resumen fila={filaAbierta} escenario={escenario} onCerrar={() => setAbierto(null)} />
       )}
       {filaAbierta && valoracionCompleta(filaAbierta.v) && abierto.tipo === 'ficha' && (
-        <Ficha fila={filaAbierta} escenario={escenario} precio={filaAbierta.precio} margenExigido={margenExigido} onCerrar={() => setAbierto(null)} />
+        <Ficha
+          fila={filaAbierta}
+          escenario={escenario}
+          precio={filaAbierta.precio}
+          margenExigido={margenExigido}
+          onCerrar={() => setAbierto(null)}
+          onActualizar={() => valorar(filaAbierta)}
+          actualizando={!!enCurso[filaAbierta.symbol]}
+        />
       )}
     </div>
   );

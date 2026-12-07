@@ -25,12 +25,26 @@ import { valorar, margen as calcMargen, precioMaximo, veredicto, ponderado } fro
 import { cagr } from './cagr.js';
 import { factorFiabilidad } from './fiabilidad.js';
 
+import { REGLAS_VERSION } from './automatica.js';
+
+// ¿Hay que volver a calcular una valoración automática guardada? Sí si no existe,
+// si se calculó con otras reglas, si tiene más de 7 días o si desde entonces la
+// empresa ha presentado resultados. Las valoraciones revisadas a mano no se tocan.
+export function hayQueRecalcular(v, hoy) {
+  if (!v) return true;
+  if (v.automatica === false || v.revisada) return false;
+  if (v.version !== REGLAS_VERSION || !v.fecha) return true;
+  const dias = (new Date(hoy) - new Date(v.fecha)) / 86400000;
+  if (dias > 7) return true;
+  return !!(v.proximosResultados && v.proximosResultados <= hoy && v.fecha < v.proximosResultados);
+}
+
 export const ESCENARIOS = ['base', 'pesimista', 'optimista', 'ponderado'];
 const PROPIOS = ['base', 'optimista', 'pesimista'];
 
 // ¿Tiene la valoración lo mínimo para calcular? Si no, «sin valorar».
 export function valoracionCompleta(v) {
-  if (!v || !Array.isArray(v.cierres) || !v.cierres.length || !v.pesos || !v.escenarios) return false;
+  if (!v || v.sinValorar || !Array.isArray(v.cierres) || !v.cierres.length || !v.pesos || !v.escenarios) return false;
   return PROPIOS.every((k) => {
     const e = v.escenarios[k];
     return e && e.hoy && e.mult && Array.isArray(e.anios) && e.anios.length === v.cierres.length

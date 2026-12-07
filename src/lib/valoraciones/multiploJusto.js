@@ -34,9 +34,11 @@ export function multiploJusto({ g, roic, puntos = 0, medianaPER, impuestos }) {
   const tabla = 10 + gUsado * fRoic;
   const puntosUsados = Math.min(puntos, 3);
   const conPuntos = tabla + puntosUsados;
-  const media = (conPuntos + medianaPER) / 2;
+  // Sin mediana histórica (empresa con poco historial): solo la tabla y los puntos
+  const hayMediana = typeof medianaPER === 'number' && isFinite(medianaPER);
+  const media = hayMediana ? (conPuntos + medianaPER) / 2 : conPuntos;
   const base = redondeoMedio(Math.min(conPuntos, media, 28));
-  const optimista = redondeoMedio(Math.min(Math.max(base * 1.15, medianaPER), 38));
+  const optimista = redondeoMedio(Math.min(Math.max(base * 1.15, hayMediana ? medianaPER : 0), 38));
   const pesimista = redondeoMedio(Math.min(tabla, base * 0.85));
   const escenario = (per) => ({ per, ev_ebit: redondeoMedio(per * (1 - impuestos)), ev_fcf: per });
   return {

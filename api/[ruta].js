@@ -28,6 +28,7 @@ const RUTAS = {
   'screener': () => import('./_rutas/screener.js'),
   'sentimiento': () => import('./_rutas/sentimiento.js'),
   'superinversores': () => import('./_rutas/superinversores.js'),
+  'valoracion-datos': () => import('./_rutas/valoracion-datos.js'),
 };
 
 export default async function handler(req, res) {

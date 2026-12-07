@@ -285,3 +285,107 @@ test('cierres ya pasados no entran en la CAGR', () => {
   assert.ok(f.cagr != null);
   assert.equal(filaValoracion(DOC, { precio: 80, hoy: '2029-01-01' }).cagr, null);
 });
+
+// ---------- Valoración automática (datos fijos de ejemplo, sin red) ----------
+import { valoracionAutomatica, caidaPicoSuelo, dpaPorEjercicio, esBancoOAseguradora } from '../src/lib/valoraciones/index.js';
+
+const MM = 1e6;
+const anioEj = (fin, k) => ({
+  fin, ventas: 1000 * MM * k, ebit: 200 * MM * k, ebitSin: 200 * MM * k, beneficioSin: 150 * MM * k, fcf: 135 * MM * k,
+  intereses: 10 * MM, sbc: 5 * MM, impuestos: 0.2, acciones: 100 * MM, ebitda: 250 * MM * k,
+  capitalInvertido: 600 * MM * k, deuda: 300 * MM, caja: 100 * MM,
+});
+const DATOS = {
+  symbol: 'EJEMPLO', nombre: 'Empresa de ejemplo', moneda: 'USD', precio: 30, industria: 'Software',
+  acciones: 100 * MM,
+  ttm: { fin: '2026-09-30', ventas: 1400 * MM, ebitSin: 280 * MM, beneficioSin: 210 * MM, fcf: 190 * MM, intereses: 10 * MM, sbc: 5 * MM, ebitda: 350 * MM },
+  balance: { fecha: '2026-09-30', deuda: 300 * MM, caja: 100 * MM, deudaNeta: 200 * MM },
+  anios: [anioEj('2022-12-31', 1), anioEj('2023-12-31', 1.1), anioEj('2024-12-31', 1.21), anioEj('2025-12-31', 1.331)],
+  consenso: { anioActual: { fin: '2026-12-31', bpa: 2.2, ventas: 1460 * MM }, siguiente: { fin: '2027-12-31', bpa: 2.42, ventas: 1600 * MM }, crec5: null },
+  sorpresas: [{ sorpresa: 5 }, { sorpresa: 8 }, { sorpresa: 7.5 }, { sorpresa: 10 }],
+  dividendo: { anual: 0.4, pagos: [{ fecha: '2024-06-15', dpa: 0.3 }, { fecha: '2025-06-15', dpa: 0.35 }] },
+  ultimoEjercicio: '2025-12-31',
+  ebit10: null,
+  fuentes: [{ dato: 'prueba', fuente: 'prueba', fecha: '2026-12-01' }],
+};
+
+test('automática: valora con consenso, crecimiento histórico y las reglas anotadas', () => {
+  const r = valoracionAutomatica(DATOS, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(r.valorada, true, r.motivo);
+  const v = r.valoracion;
+  assert.equal(v.automatica, true);
+  assert.equal(v.revisada, false);
+  assert.deepEqual(v.cierres, ['2026-12-31', '2027-12-31', '2028-12-31', '2029-12-31', '2030-12-31']);
+  assert.equal(valoracionCompleta(v), true);
+  // fiabilidad: sorpresa mediana 7,75 % → 100 puntos, alta, sin recorte
+  assert.equal(v.fiabilidad.factor, 1);
+  // años 1 y 2 = consenso; años 3-5 convergen al histórico (10 %)
+  const bpa = v.escenarios.base.anios.map((a) => a.bpa);
+  assert.ok(cerca(bpa[0], 2.2) && cerca(bpa[1], 2.42));
+  assert.ok(cerca(bpa[4] / bpa[3] - 1, 0.1, 1e-9));
+  // hoy: BPA TTM 2,10; EBIT 280; deuda neta 200 (millones)
+  assert.ok(cerca(v.escenarios.base.hoy.bpa, 2.1));
+  assert.ok(cerca(v.escenarios.base.hoy.deudaNeta, 200));
+  // perfil normal (conversión 90 %, deuda/EBITDA < 2)
+  assert.deepEqual(v.pesos, { per: 0.25, ev_ebit: 0.35, ev_fcf: 0.4 });
+  // dividendo del año: el mayor entre 0,40 de Yahoo y 0,35 pagado
+  assert.ok(cerca(v.escenarios.base.dpa[0], 0.4));
+  assert.ok(v.reglas.length >= 8);
+  const e = calcularEscenarios(v);
+  assert.ok(e.optimista.viHoy > e.base.viHoy && e.base.viHoy > e.pesimista.viHoy);
+  assert.ok(e.optimista.po[4] > e.base.po[4] && e.base.po[4] > e.pesimista.po[4]);
+});
+
+test('automática: sin consenso o sin crecimiento no se valora y dice por qué', () => {
+  const sinCons = valoracionAutomatica({ ...DATOS, consenso: {} });
+  assert.equal(sinCons.valorada, false);
+  assert.match(sinCons.motivo, /consenso/);
+  const pocos = { ...DATOS, anios: DATOS.anios.map((a) => ({ ...a, beneficioSin: null })) };
+  const sinCrec = valoracionAutomatica(pocos);
+  assert.equal(sinCrec.valorada, false);
+  assert.match(sinCrec.motivo, /crecimiento/);
+  assert.equal(valoracionAutomatica({ ...DATOS, error: 'x' }).valorada, false);
+});
+
+test('automática: sin mediana del PER usa solo tabla y puntos', () => {
+  const r = valoracionAutomatica(DATOS, { medianaPER5: null, hoy: '2026-12-07' });
+  assert.equal(r.valorada, true);
+  assert.equal(r.valoracion.medianaPER5, null);
+});
+
+test('automática: bancos y aseguradoras solo con PER', () => {
+  assert.equal(esBancoOAseguradora({ industria: 'Banks - Diversified' }), true);
+  const r = valoracionAutomatica({ ...DATOS, industria: 'Insurance - Life' }, { medianaPER5: 12, hoy: '2026-12-07' });
+  assert.deepEqual(r.valoracion.usar, { ev_ebit: false, ev_fcf: false });
+  assert.deepEqual(calcularEscenarios(r.valoracion).base.usados, ['per']);
+});
+
+test('cíclica: caída pico-suelo del EBIT, sin contar el covid recuperado', () => {
+  assert.ok(cerca(caidaPicoSuelo([{ fin: '2015-12-31', ebit: 100 }, { fin: '2016-12-31', ebit: 50 }, { fin: '2017-12-31', ebit: 120 }]), 0.5));
+  const covid = [{ fin: '2019-12-31', ebit: 100 }, { fin: '2020-12-31', ebit: 30 }, { fin: '2021-12-31', ebit: 110 }];
+  assert.equal(caidaPicoSuelo(covid), 0);
+  const r = valoracionAutomatica({ ...DATOS, ebit10: [{ fin: '2016-12-31', ebit: 300 * MM }, { fin: '2017-12-31', ebit: 100 * MM }, ...DATOS.anios.map((a) => ({ fin: a.fin, ebit: a.ebitSin }))] }, { medianaPER5: 20, hoy: '2026-12-07' });
+  assert.equal(r.valoracion.clase, 'cíclica');
+  // PER sobre el BPA medio de los ejercicios (1,5 · 1,65 · 1,815 · 1,9965)
+  assert.ok(cerca(r.valoracion.escenarios.base.hoy.bpa, (1.5 + 1.65 + 1.815 + 1.9965) / 4, 1e-9));
+});
+
+test('dividendos agrupados por ejercicio fiscal', () => {
+  const pagos = [{ fecha: '2025-04-29', dpa: 0.84 }, { fecha: '2025-10-30', dpa: 0.84 }, { fecha: '2026-04-29', dpa: 0.875 }];
+  const r = dpaPorEjercicio(pagos, '2026-01-31', 2);
+  assert.deepEqual(r.map((x) => x.fin), ['2025-01-31', '2026-01-31']);
+  assert.ok(cerca(r[1].dpa, 1.68));
+  assert.equal(r[0].dpa, 0);
+});
+
+test('recalcular: si falta, si cambian las reglas, a los 7 días o tras presentar resultados', () => {
+  const { hayQueRecalcular, REGLAS_VERSION: V } = { hayQueRecalcular: hayQueRecalcularImp, REGLAS_VERSION: REGLAS_V };
+  assert.equal(hayQueRecalcular(null, '2026-12-07'), true);
+  assert.equal(hayQueRecalcular({ automatica: true, version: V, fecha: '2026-12-05' }, '2026-12-07'), false);
+  assert.equal(hayQueRecalcular({ automatica: true, version: V - 1, fecha: '2026-12-05' }, '2026-12-07'), true);
+  assert.equal(hayQueRecalcular({ automatica: true, version: V, fecha: '2026-11-20' }, '2026-12-07'), true);
+  assert.equal(hayQueRecalcular({ automatica: true, version: V, fecha: '2026-12-02', proximosResultados: '2026-12-05' }, '2026-12-07'), true);
+  assert.equal(hayQueRecalcular({ automatica: false, fecha: '2020-01-01' }, '2026-12-07'), false);
+  assert.equal(valoracionCompleta({ sinValorar: 'motivo' }), false);
+});
+import { hayQueRecalcular as hayQueRecalcularImp, REGLAS_VERSION as REGLAS_V } from '../src/lib/valoraciones/index.js';

@@ -602,7 +602,9 @@ export default function App() {
                 onToggleFavorito={ro(handleToggleFavorito)}
               />
             )}
-            {view === 'valoraciones' && <JJValoraciones openLots={openLots} watchlist={watchlist} prices={prices} />}
+            {view === 'valoraciones' && (
+              <JJValoraciones owner={owner} openLots={openLots} watchlist={watchlist} prices={prices} perfiles={perfiles} onRefrescarPrecios={refreshPrices} />
+            )}
             {view === 'tamano' && (
               <TamanoPosicion
                 owner={owner}
