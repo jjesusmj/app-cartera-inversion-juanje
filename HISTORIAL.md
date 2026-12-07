@@ -2,6 +2,34 @@
 
 Bloque de traspaso entre sesiones. Lo más reciente arriba.
 
+## JJ Valoraciones — fase 4: buscador doble — 7 dic 2026
+
+### Hecho
+- Buscador en la pantalla Valoraciones (`src/components/BuscadorValoraciones.jsx`; funciones puras en `src/lib/buscarValores.js`).
+  - Desde 2 letras muestra dos grupos.
+  - **Tu universo:** al momento (1-2 ms); busca por ticker, empresa (sin acentos) e industria o sector.
+  - **Mercado:** buscador de Yahoo (`/api/search-symbol`, la misma ruta que `SymbolSearch`).
+    - Solo bolsas de la app y sin lo que ya está en tu universo.
+    - Guarda en memoria cada respuesta.
+    - Probado en local: 330-420 ms.
+- `/api/search-symbol`: si Yahoo solo da bolsas que la app no maneja, repite con las dos primeras palabras del nombre legal. Así «Inditex» encuentra ITX.MC (Yahoo daba solo Fráncfort, Toronto…). También mejora el buscador global.
+- C10 comprobado en local: encuentra NVDA, Inditex (ITX.MC), ITX.MC, Iberdrola (IBE.MC), LVMH (MC.PA), ASML y Ferrari (RACE y RACE.MI).
+- **Empresa de fuera del universo:**
+  - Se valora al momento (0,4-0,6 s en local) y sale marcada «valoración rápida automática · no revisada».
+  - Abre Resumen y Ficha. No se guarda en Firestore.
+  - «Añadir a seguimiento» abre el formulario de Seguimiento ya relleno (flujo existente). Al guardarla pasa al universo, se valora y se guarda como las demás.
+- Probado en local con una página de prueba (Firestore simulado, rutas reales):
+  - 390 px: sin desplazamiento horizontal; opciones y botones de 44 px.
+  - 1440 px: sin desplazamiento.
+- Pruebas: 241, todas pasan; build correcto.
+
+### Fallos conocidos
+- **Iberdrola** sale con valor 3,94 € (−510 %), con dos causas:
+  - Las eléctricas muy endeudadas salen castigadas por EV/EBIT.
+  - La mediana de la regla del 40 % cuenta también valores negativos (su EV/FCF da −0,25). Hay que decidir si se excluyen.
+- Sin tema oscuro (C17).
+- Sin pestaña «Resumen final» en la ficha (C14). El Resumen es una ventana aparte.
+
 ## JJ Valoraciones — revisión de la regla del 40 % con AMD — 7 dic 2026
 - No es un error. Cada comprobación tiene su propia mediana:
   - Hoy: PER 158,9 · EV/EBIT 97,9 · EV/FCF 53,1. La mediana es EV/EBIT y pasa solo él (EV/FCF −46 %, PER +62 %).

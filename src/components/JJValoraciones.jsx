@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listarValoraciones, guardarValoracion, obtenerDatosValoracion, obtenerHistoricoMultiplo } from '../lib/api';
 import { useSort } from '../lib/useSort';
 import { fmtCotizacion, fmtNumber, fmtDate } from '../lib/format';
-import { exchangeIdOf } from '../lib/exchanges';
+import { exchangeIdOf, exchangeById } from '../lib/exchanges';
+import BuscadorValoraciones from './BuscadorValoraciones';
 import { serieMultiplo, estadisticas } from '../lib/historicoMultiplo';
 import { SOLO_LECTURA } from '../lib/modo';
 import {
@@ -37,14 +38,18 @@ async function medianaPER5(symbol, moneda, mercado, datosPromesa, hoy) {
 }
 
 // Descarga los datos, calcula y devuelve el documento que se guarda
-async function valorarAhora(u, hoy) {
+// (con la cotización de esos datos, para las empresas de fuera del universo)
+async function valorarConDatos(u, hoy) {
   const mercado = mercadoDe(u.exchangeId);
   const datosPromesa = obtenerDatosValoracion(u.symbol, u.moneda, mercado);
   const [datos, med] = await Promise.all([datosPromesa, medianaPER5(u.symbol, u.moneda, mercado, datosPromesa, hoy)]);
   const r = valoracionAutomatica(datos, { medianaPER5: med.mediana, medianaFuente: med.fuente, hoy });
-  if (r.valorada) return r.valoracion;
-  return { symbol: u.symbol, automatica: true, version: REGLAS_VERSION, fecha: hoy, sinValorar: r.motivo, avisos: r.avisos || [] };
+  const doc = r.valorada
+    ? r.valoracion
+    : { symbol: u.symbol, automatica: true, version: REGLAS_VERSION, fecha: hoy, sinValorar: r.motivo, avisos: r.avisos || [] };
+  return { doc, precio: datos?.precio ?? null };
 }
+const valorarAhora = (u, hoy) => valorarConDatos(u, hoy).then((r) => r.doc);
 
 const NOMBRE_ESC = { base: 'Base', pesimista: 'Pesimista', optimista: 'Optimista', ponderado: 'Ponderado' };
 const VEREDICTO = { INF: 'Infravalorada', JUS: 'Justa', SOB: 'Sobrevalorada' };
@@ -315,7 +320,7 @@ function Ficha({ fila, escenario, precio, margenExigido, onCerrar, onActualizar,
 }
 
 // ---------- Pantalla ----------
-export default function JJValoraciones({ owner, openLots, watchlist, prices, perfiles = {}, onRefrescarPrecios }) {
+export default function JJValoraciones({ owner, openLots, watchlist, prices, perfiles = {}, onRefrescarPrecios, onAnadirSeguimiento }) {
   const [valoraciones, setValoraciones] = useState(null);
   const [error, setError] = useState(null);
   const [escenario, setEscenario] = useState('base');
@@ -324,6 +329,9 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
   const [enCurso, setEnCurso] = useState({}); // { symbol: true } mientras se valora
   const [fallos, setFallos] = useState({}); // { symbol: mensaje } si falló la descarga
   const [progreso, setProgreso] = useState(null); // { hechas, total }
+  // Empresa elegida en el buscador: { symbol } si es de tu universo; si es de fuera,
+  // { symbol, externa: { u, doc, precio, cargando, error } } (valoración rápida que no se guarda)
+  const [elegida, setElegida] = useState(null);
 
   useEffect(() => {
     setValoraciones(null);
@@ -420,7 +428,28 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
       : fallos[x.symbol] ? `Sin valorar · no se pudieron descargar los datos (${fallos[x.symbol]})`
         : x.v?.sinValorar ? `Sin valorar · ${x.v.sinValorar}`
           : 'Sin valorar · pendiente';
-  const filaAbierta = abierto && filas.find((x) => x.symbol === abierto.symbol);
+  // Valoración rápida de una empresa de fuera del universo: no se guarda en Firestore
+  async function valorarExterna(u) {
+    setElegida({ symbol: u.symbol, externa: { u, cargando: true } });
+    try {
+      const { doc, precio } = await valorarConDatos(u, hoyISO());
+      setElegida((e) => (e?.symbol === u.symbol ? { symbol: u.symbol, externa: { u, doc, precio, cargando: false } } : e));
+    } catch (err) {
+      setElegida((e) => (e?.symbol === u.symbol ? { symbol: u.symbol, externa: { u, cargando: false, error: err.message } } : e));
+    }
+  }
+  const abrirMercado = (r) =>
+    valorarExterna({ symbol: r.symbol, nombre: r.name || r.symbol, moneda: exchangeById(r.exchangeId).currency, exchangeId: r.exchangeId, perfil: null });
+  // Si ya se añadió a Seguimiento, pasa a ser del universo (y se valora y guarda como las demás)
+  const elegidaEnUniverso = elegida ? filas.find((x) => x.symbol === elegida.symbol) : null;
+  const ext = elegidaEnUniverso ? null : elegida?.externa;
+  const filaExterna = useMemo(() => {
+    if (!ext?.doc) return null;
+    const f = filaValoracion(ext.doc, { precio: ext.precio, hoy, margenExigido, escenario });
+    return { ...ext.u, v: ext.doc, q: null, precio: ext.precio, f, empresa: ext.u.symbol, externa: true };
+  }, [ext, hoy, margenExigido, escenario]);
+  const filaElegida = elegidaEnUniverso || (ext ? filaExterna : null);
+  const filaAbierta = abierto && (filas.find((x) => x.symbol === abierto.symbol) || (filaExterna?.symbol === abierto.symbol ? filaExterna : null));
 
   const Botones = ({ x }) => (
     <span className="jjv-botones">
@@ -441,6 +470,48 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
           </p>
         </div>
       </div>
+
+      <BuscadorValoraciones universo={universo} onAbrirUniverso={(u) => setElegida({ symbol: u.symbol })} onAbrirMercado={abrirMercado} />
+
+      {elegida && (
+        <div className="card jjv-elegida" aria-live="polite">
+          <div className="card-top">
+            <div className="jjv-min0">
+              <b>{elegida.symbol}</b>
+              <span className="cell-sub jjv-nombre">{filaElegida?.nombre || ext?.u?.nombre}</span>
+            </div>
+            <div className="card-price">{filaElegida ? fmtCotizacion(filaElegida.precio, filaElegida.moneda) : ''}</div>
+          </div>
+          {ext && <p className="jjv-aviso-auto">Fuera de tu universo · valoración rápida automática · no revisada · no se guarda hasta que la añadas a Seguimiento.</p>}
+          {ext?.cargando ? (
+            <p className="jjv-sin">Valorando con datos de Yahoo y EDGAR…</p>
+          ) : ext?.error ? (
+            <p className="jjv-sin">Sin valorar · no se pudieron descargar los datos ({ext.error})</p>
+          ) : filaElegida?.f?.valorada ? (
+            <>
+              <div className="jjv-tarjeta-linea"><Veredicto f={filaElegida.f} /><Fiabilidad f={filaElegida.f} /></div>
+              <div className="jjv-tarjeta-datos">
+                <div><span>Valor</span><b>{fmtCotizacion(filaElegida.f.vi, filaElegida.moneda)}</b></div>
+                <div><span>Margen</span><b className={claseMargen(filaElegida.f.margen)}>{pct(filaElegida.f.margen)}</b></div>
+                <div><span>CAGR</span><b className={claseCagr(filaElegida.f.cagr)}>{pct(filaElegida.f.cagr)}</b></div>
+                <div><span>Precio máx.</span><b>{fmtCotizacion(filaElegida.f.precioMax, filaElegida.moneda)}</b></div>
+                {filaElegida.f.bajaConfianza && <div><span>Confianza</span><b className="jjv-baja">baja</b></div>}
+              </div>
+            </>
+          ) : filaElegida ? (
+            <p className="jjv-sin">{ext ? `Sin valorar · ${filaElegida.v?.sinValorar || 'sin datos'}` : textoSinValorar(filaElegida)}</p>
+          ) : null}
+          <div className="jjv-elegida-acciones">
+            {filaElegida?.f?.valorada && <Botones x={filaElegida} />}
+            {ext && !ext.cargando && onAnadirSeguimiento && (
+              <button className="btn btn-primary jjv-boton" onClick={() => onAnadirSeguimiento({ symbol: ext.u.symbol, name: ext.u.nombre, exchangeId: ext.u.exchangeId, currency: ext.u.moneda })}>
+                Añadir a seguimiento
+              </button>
+            )}
+            <button className="btn jjv-boton" onClick={() => setElegida(null)}>Cerrar</button>
+          </div>
+        </div>
+      )}
 
       <div className="jjv-controles">
         <div className="jjv-seg" role="group" aria-label="Escenario">
@@ -571,7 +642,7 @@ export default function JJValoraciones({ owner, openLots, watchlist, prices, per
           precio={filaAbierta.precio}
           margenExigido={margenExigido}
           onCerrar={() => setAbierto(null)}
-          onActualizar={() => valorar(filaAbierta)}
+          onActualizar={() => (filaAbierta.externa ? valorarExterna(ext.u) : valorar(filaAbierta))}
           actualizando={!!enCurso[filaAbierta.symbol]}
         />
       )}

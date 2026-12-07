@@ -603,7 +603,7 @@ export default function App() {
               />
             )}
             {view === 'valoraciones' && (
-              <JJValoraciones owner={owner} openLots={openLots} watchlist={watchlist} prices={prices} perfiles={perfiles} onRefrescarPrecios={refreshPrices} />
+              <JJValoraciones owner={owner} openLots={openLots} watchlist={watchlist} prices={prices} perfiles={perfiles} onRefrescarPrecios={refreshPrices} onAnadirSeguimiento={ro((datos) => setPrefillSeguimiento(datos))} />
             )}
             {view === 'tamano' && (
               <TamanoPosicion
